@@ -1,0 +1,202 @@
+{
+  "info": {
+    "name": "HazardAlert v2.0 MERN API",
+    "description": "Complete REST API collection for HazardAlert — Smart Road Hazard Prioritization System. Run Login first to auto-store {{token}}.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000/api" },
+    { "key": "token", "value": "" },
+    { "key": "hazardId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "System",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": { "method": "GET", "url": "{{baseUrl}}/health" }
+        },
+        {
+          "name": "Metadata & Priority Formula",
+          "request": { "method": "GET", "url": "{{baseUrl}}/meta" }
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register Citizen",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Asha Rao\",\n  \"email\": \"asha@example.com\",\n  \"password\": \"SafePass123\",\n  \"phone\": \"+91 9876543210\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login (saves token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const data = pm.response.json();",
+                  "if (data.token) { pm.collectionVariables.set('token', data.token); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"citizen@hazardalert.local\",\n  \"password\": \"ChangeMe@Citizen123\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Get Current User (/me)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/auth/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Hazards",
+      "item": [
+        {
+          "name": "List Hazards (Filtered & Paginated)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/hazards?sort=priority_desc&page=1&limit=12"
+          }
+        },
+        {
+          "name": "Get Map Markers",
+          "request": { "method": "GET", "url": "{{baseUrl}}/hazards/map" }
+        },
+        {
+          "name": "Nearby Hazards (Duplicate Check)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/hazards/nearby?lat=17.4375&lng=78.4483&radiusKm=2"
+          }
+        },
+        {
+          "name": "Create Hazard",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const data = pm.response.json();",
+                  "if (data.hazard && data.hazard.id) { pm.collectionVariables.set('hazardId', data.hazard.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": "{{baseUrl}}/hazards",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Deep pothole near Ameerpet Metro\",\n  \"description\": \"Wide crater affecting the left lane near the metro pillar.\",\n  \"category\": \"pothole\",\n  \"severity\": \"high\",\n  \"latitude\": 17.4375,\n  \"longitude\": 78.4483,\n  \"address\": \"Ameerpet Junction, Hyderabad\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Get Hazard Details",
+          "request": { "method": "GET", "url": "{{baseUrl}}/hazards/{{hazardId}}" }
+        },
+        {
+          "name": "Update Hazard (Owner/Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": "{{baseUrl}}/hazards/{{hazardId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"severity\": \"critical\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Submit Vote (Confirm/Dispute)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": "{{baseUrl}}/hazards/{{hazardId}}/vote",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"voteType\": \"confirm\",\n  \"note\": \"Confirmed on site during morning commute.\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete Hazard (Owner/Admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/hazards/{{hazardId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin",
+      "item": [
+        {
+          "name": "Admin Dashboard Analytics",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/admin/dashboard"
+          }
+        },
+        {
+          "name": "Update Hazard Status (Lifecycle Validated)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": "{{baseUrl}}/admin/hazards/{{hazardId}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"verified\",\n  \"reason\": \"Confirmed by ward engineer inspection.\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List Users (Admin Only)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/admin/users?page=1&limit=20"
+          }
+        }
+      ]
+    }
+  ]
+}

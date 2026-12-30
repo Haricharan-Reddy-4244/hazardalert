@@ -1,9 +1,12 @@
 @echo off
-echo Starting Hazard Reporting System Backend...
-start "Backend" cmd /c "cd backend && npm start"
+echo Starting HazardAlert v2.0 (MERN) Backend...
+start "HazardAlert Backend" cmd /k "cd backend && npm run dev"
 
-echo Starting Hazard Reporting System Frontend...
-start "Frontend" cmd /c "cd frontend && npx serve -p 3000"
+echo Starting HazardAlert v2.0 (MERN) Frontend...
+start "HazardAlert Frontend" cmd /k "cd frontend && npm run dev"
 
-echo Both servers started in new command prompt windows!
+echo Both servers started!
+echo Backend API  : http://localhost:5000/api/health
+echo Swagger Docs : http://localhost:5000/api/docs
+echo Frontend App : http://localhost:5173
 pause
