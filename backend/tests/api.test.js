@@ -1,0 +1,366 @@
+'use strict';
+
+require('./setupEnv');
+
+const request = require('supertest');
+const jwt = require('jsonwebtoken');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+
+const app = require('../src/app');
+const { connectDB, disconnectDB } = require('../src/config/db');
+const User = require('../src/models/User');
+const Hazard = require('../src/models/Hazard');
+const Vote = require('../src/models/Vote');
+const Notification = require('../src/models/Notification');
+
+let mongoServer;
+
+async function registerUser(overrides = {}) {
+  const payload = {
+    name: overrides.name || 'Test Citizen',
+    email: overrides.email || `user_${Math.random().toString(36).slice(2)}@example.com`,
+    password: overrides.password || 'SafePass123',
+    ...(overrides.role ? { role: overrides.role } : {})
+  };
+  const res = await request(app).post('/api/auth/register').send(payload);
+  return { res, payload };
+}
+
+async function createAdminAndToken() {
+  const admin = await User.create({
+    name: 'Admin Officer',
+    email: 'admin@test.local',
+    password: 'AdminPass123',
+    role: 'admin'
+  });
+  const loginRes = await request(app)
+    .post('/api/auth/login')
+    .send({ email: 'admin@test.local', password: 'AdminPass123' });
+  return { admin, token: loginRes.body.token };
+}
+
+const sampleHazardPayload = (overrides = {}) => ({
+  title: 'Open manhole near Gandhi Hospital gate',
+  description: 'Dangerous uncovered stormwater drain right on the main lane.',
+  category: 'open_manhole',
+  severity: 'critical',
+  latitude: 17.4374,
+  longitude: 78.4995,
+  address: 'Musheerabad, Hyderabad',
+  ...overrides
+});
+
+describe('HazardAlert REST API Integration Tests (Real MongoDB)', () => {
+  beforeAll(async () => {
+    mongoServer = await MongoMemoryServer.create();
+    await connectDB(mongoServer.getUri());
+  });
+
+  beforeEach(async () => {
+    await Promise.all([
+      User.deleteMany({}),
+      Hazard.deleteMany({}),
+      Vote.deleteMany({}),
+      Notification.deleteMany({})
+    ]);
+  });
+
+  afterAll(async () => {
+    await disconnectDB();
+    if (mongoServer) await mongoServer.stop();
+  });
+
+  it('reports health check connected to MongoDB', async () => {
+    const res = await request(app).get('/api/health');
+    expect(res.status).toBe(200);
+    expect(res.body.database).toBe('connected');
+  });
+
+  it('registers citizen securely, prevents privilege escalation, and hides password', async () => {
+    const { res } = await registerUser({
+      email: 'asha@example.com',
+      role: 'admin' // Attempted privilege escalation!
+    });
+
+    expect(res.status).toBe(201);
+    expect(res.body.success).toBe(true);
+    expect(res.body.token).toBeTruthy();
+    expect(res.body.user.role).toBe('citizen'); // Must NEVER become admin
+    expect(res.body.user.password).toBeUndefined();
+
+    // Duplicate email rejected
+    const dup = await registerUser({ email: 'asha@example.com' });
+    expect(dup.res.status).toBe(409);
+    expect(dup.res.body.code).toBe('EMAIL_EXISTS');
+  });
+
+  it('rejects weak passwords, invalid login, missing token, and expired JWT', async () => {
+    const weak = await request(app).post('/api/auth/register').send({
+      name: 'Bob',
+      email: 'bob@example.com',
+      password: 'weak'
+    });
+    expect(weak.status).toBe(400);
+
+    await registerUser({ email: 'real@example.com', password: 'ValidPass123' });
+    const badLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'real@example.com', password: 'WrongPassword' });
+    expect(badLogin.status).toBe(401);
+
+    const noToken = await request(app).get('/api/auth/me');
+    expect(noToken.status).toBe(401);
+    expect(noToken.body.code).toBe('AUTH_REQUIRED');
+
+    const expiredToken = jwt.sign(
+      { sub: new mongoose.Types.ObjectId().toString(), role: 'citizen' },
+      process.env.JWT_SECRET,
+      { algorithm: 'HS256', expiresIn: -10 }
+    );
+    const expiredRes = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${expiredToken}`);
+    expect(expiredRes.status).toBe(401);
+    expect(expiredRes.body.code).toBe('TOKEN_EXPIRED');
+  });
+
+  it('creates, persists, updates, filters, paginates, and deletes hazards with ownership checks', async () => {
+    const { res: ownerRes } = await registerUser({ email: 'owner@example.com' });
+    const { res: otherRes } = await registerUser({ email: 'other@example.com' });
+    const ownerToken = ownerRes.body.token;
+    const otherToken = otherRes.body.token;
+
+    // Invalid coordinates rejected
+    const badCoords = await request(app)
+      .post('/api/hazards')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send(sampleHazardPayload({ latitude: 145, longitude: 78.4 }));
+    expect(badCoords.status).toBe(400);
+
+    // Valid creation persists in MongoDB with priority breakdown
+    const createRes = await request(app)
+      .post('/api/hazards')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send(sampleHazardPayload());
+    expect(createRes.status).toBe(201);
+    const hazardId = createRes.body.hazard.id;
+    expect(createRes.body.hazard.priorityScore).toBe(55); // 40 critical + 15 Gandhi Hospital
+    expect(createRes.body.hazard.priorityBreakdown.vulnerability.isLiveVerified).toBe(false);
+
+    // Non-owner cannot edit or delete
+    const unauthEdit = await request(app)
+      .patch(`/api/hazards/${hazardId}`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .send({ title: 'Unauthorized title change' });
+    expect(unauthEdit.status).toBe(403);
+
+    const unauthDel = await request(app)
+      .delete(`/api/hazards/${hazardId}`)
+      .set('Authorization', `Bearer ${otherToken}`);
+    expect(unauthDel.status).toBe(403);
+
+    // Owner can edit
+    const editRes = await request(app)
+      .patch(`/api/hazards/${hazardId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ severity: 'medium', title: 'Updated pothole description title' });
+    expect(editRes.status).toBe(200);
+    expect(editRes.body.hazard.severity).toBe('medium');
+
+    // Create second hazard to test search, filter, sorting & pagination
+    await request(app)
+      .post('/api/hazards')
+      .set('Authorization', `Bearer ${otherToken}`)
+      .send(
+        sampleHazardPayload({
+          title: 'Fallen banyan tree on Banjara Hills',
+          category: 'fallen_tree',
+          severity: 'high',
+          latitude: 17.4126,
+          longitude: 78.4378
+        })
+      );
+
+    const filtered = await request(app).get('/api/hazards?category=fallen_tree&page=1&limit=1');
+    expect(filtered.status).toBe(200);
+    expect(filtered.body.hazards).toHaveLength(1);
+    expect(filtered.body.pagination.total).toBe(1);
+
+    const searched = await request(app).get('/api/hazards?search=banyan');
+    expect(searched.status).toBe(200);
+    expect(searched.body.hazards[0].category).toBe('fallen_tree');
+
+    // Geospatial nearby check
+    const nearby = await request(app).get('/api/hazards/nearby?lat=17.4374&lng=78.4995&radiusKm=1');
+    expect(nearby.status).toBe(200);
+    expect(nearby.body.count).toBe(1);
+
+    // Owner can delete and record is gone from MongoDB
+    const delRes = await request(app)
+      .delete(`/api/hazards/${hazardId}`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(delRes.status).toBe(200);
+    expect(await Hazard.findById(hazardId)).toBeNull();
+  });
+
+  it('prevents self-votes, duplicate votes, and auto-verifies at community threshold', async () => {
+    const { res: reporter } = await registerUser({ email: 'rep@example.com' });
+    const { res: v1 } = await registerUser({ email: 'v1@example.com' });
+    const { res: v2 } = await registerUser({ email: 'v2@example.com' });
+    const { res: v3 } = await registerUser({ email: 'v3@example.com' });
+
+    const created = await request(app)
+      .post('/api/hazards')
+      .set('Authorization', `Bearer ${reporter.body.token}`)
+      .send(sampleHazardPayload());
+    const hazardId = created.body.hazard.id;
+
+    // Self-vote blocked
+    const selfVote = await request(app)
+      .post(`/api/hazards/${hazardId}/vote`)
+      .set('Authorization', `Bearer ${reporter.body.token}`)
+      .send({ voteType: 'confirm' });
+    expect(selfVote.status).toBe(403);
+    expect(selfVote.body.code).toBe('SELF_VOTE_FORBIDDEN');
+
+    // First vote moves reported -> pending_verification
+    const vote1 = await request(app)
+      .post(`/api/hazards/${hazardId}/vote`)
+      .set('Authorization', `Bearer ${v1.body.token}`)
+      .send({ voteType: 'confirm' });
+    expect(vote1.status).toBe(201);
+    expect(vote1.body.hazard.status).toBe('pending_verification');
+
+    // Duplicate vote strictly rejected with 409
+    const dupVote = await request(app)
+      .post(`/api/hazards/${hazardId}/vote`)
+      .set('Authorization', `Bearer ${v1.body.token}`)
+      .send({ voteType: 'dispute' });
+    expect(dupVote.status).toBe(409);
+    expect(dupVote.body.code).toBe('DUPLICATE_VOTE');
+
+    // Three confirm votes auto-verify & boost priority score to Critical
+    await request(app)
+      .post(`/api/hazards/${hazardId}/vote`)
+      .set('Authorization', `Bearer ${v2.body.token}`)
+      .send({ voteType: 'confirm' });
+    const vote3 = await request(app)
+      .post(`/api/hazards/${hazardId}/vote`)
+      .set('Authorization', `Bearer ${v3.body.token}`)
+      .send({ voteType: 'confirm' });
+    expect(vote3.status).toBe(201);
+    expect(vote3.body.hazard.status).toBe('verified');
+    expect(vote3.body.hazard.confirmCount).toBe(3);
+    expect(vote3.body.hazard.priorityScore).toBeGreaterThanOrEqual(75);
+  });
+
+  it('enforces admin-only routes, valid lifecycle transitions, rejection reason, and audit history', async () => {
+    const { res: citizen } = await registerUser({ email: 'citizen@example.com' });
+    const { token: adminToken } = await createAdminAndToken();
+
+    const created = await request(app)
+      .post('/api/hazards')
+      .set('Authorization', `Bearer ${citizen.body.token}`)
+      .send(sampleHazardPayload());
+    const hazardId = created.body.hazard.id;
+
+    // Citizen blocked from admin endpoints
+    const forbiddenDash = await request(app)
+      .get('/api/admin/dashboard')
+      .set('Authorization', `Bearer ${citizen.body.token}`);
+    expect(forbiddenDash.status).toBe(403);
+
+    const forbiddenStatus = await request(app)
+      .patch(`/api/admin/hazards/${hazardId}/status`)
+      .set('Authorization', `Bearer ${citizen.body.token}`)
+      .send({ status: 'verified' });
+    expect(forbiddenStatus.status).toBe(403);
+
+    // Invalid transition reported -> resolved blocked
+    const invalidJump = await request(app)
+      .patch(`/api/admin/hazards/${hazardId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'resolved' });
+    expect(invalidJump.status).toBe(400);
+    expect(invalidJump.body.code).toBe('INVALID_STATUS_TRANSITION');
+
+    // Rejection without reason rejected
+    const missingReason = await request(app)
+      .patch(`/api/admin/hazards/${hazardId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'rejected' });
+    expect(missingReason.status).toBe(400);
+
+    // Valid full lifecycle: reported -> verified -> in_progress -> resolved
+    const step1 = await request(app)
+      .patch(`/api/admin/hazards/${hazardId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'verified', reason: 'Verified by ward inspector' });
+    expect(step1.status).toBe(200);
+
+    const step2 = await request(app)
+      .patch(`/api/admin/hazards/${hazardId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'in_progress', reason: 'Repair crew assigned' });
+    expect(step2.status).toBe(200);
+
+    const step3 = await request(app)
+      .patch(`/api/admin/hazards/${hazardId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'resolved', reason: 'Cover replaced and sealed' });
+    expect(step3.status).toBe(200);
+    expect(step3.body.hazard.statusHistory).toHaveLength(4);
+    expect(step3.body.hazard.resolvedAt).toBeTruthy();
+
+    // Admin dashboard aggregates accurately and user list hides passwords
+    const dash = await request(app)
+      .get('/api/admin/dashboard')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(dash.status).toBe(200);
+    expect(dash.body.summary.resolvedHazards).toBe(1);
+
+    const users = await request(app)
+      .get('/api/admin/users')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(users.status).toBe(200);
+    expect(users.body.users[0].password).toBeUndefined();
+
+    // Citizen receives notifications about status changes
+    const notifs = await request(app)
+      .get('/api/notifications')
+      .set('Authorization', `Bearer ${citizen.body.token}`);
+    expect(notifs.status).toBe(200);
+    expect(notifs.body.unreadCount).toBeGreaterThanOrEqual(3);
+  });
+
+  it('rejects malformed ObjectIds and fake image uploads safely', async () => {
+    const { res: citizen } = await registerUser({ email: 'sec@example.com' });
+
+    const badId = await request(app).get('/api/hazards/not-a-valid-id');
+    expect(badId.status).toBe(400);
+
+    // Fake file pretending to be image/png with HTML script payload
+    const fakeUpload = await request(app)
+      .post('/api/hazards')
+      .set('Authorization', `Bearer ${citizen.body.token}`)
+      .field('title', 'Upload spoofing attempt')
+      .field('description', 'Trying to upload HTML disguised as PNG file')
+      .field('category', 'pothole')
+      .field('severity', 'low')
+      .field('latitude', '17.43')
+      .field('longitude', '78.44')
+      .attach('image', Buffer.from('<html><script>alert(1)</script></html>'), {
+        filename: 'evil.png',
+        contentType: 'image/png'
+      });
+    expect(fakeUpload.status).toBe(400);
+    expect(fakeUpload.body.code).toBe('INVALID_IMAGE_CONTENT');
+
+    // NoSQL injection key stripped from body cleanly
+    const nosqlLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: { $ne: '' }, password: { $ne: '' } });
+    expect(nosqlLogin.status).toBe(400);
+  });
+});
