@@ -225,7 +225,7 @@ class HazardAPI {
     }
   }
 
-  // Kept locally tracked because backend doesn't have an upvotes table yet
+  // Calls real backend /api/hazards/:id/verify — updates local cache optimistically too
   static async voteHazard(hazardId, voteType) {
     if (!AppData.isAuthenticated) return { success: false, error: 'Authentication required' };
 
@@ -233,22 +233,60 @@ class HazardAPI {
     if (!hazard) return { success: false, error: 'Hazard not found' };
 
     const userId = AppData.currentUser.id;
-    const existingVote = hazard.votes.find(v => v.userId === userId);
 
-    if (existingVote) {
-      if (existingVote.type === 'up') hazard.upvotes--;
-      else hazard.downvotes--;
-      hazard.votes = hazard.votes.filter(v => v.userId !== userId);
+    // Map UI vote type to backend response_type
+    const responseType = voteType === 'up' ? 'confirm' : 'reject';
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/hazards/${hazardId}/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId,
+          responseType,
+          photoProof: null,
+          videoProof: null
+        })
+      });
+      const data = await res.json();
+
+      if (res.ok && data.success) {
+        // Update local cache optimistically
+        const existingVote = hazard.votes?.find(v => v.userId === userId);
+        if (existingVote) {
+          if (existingVote.type === 'up') hazard.upvotes = Math.max(0, (hazard.upvotes || 0) - 1);
+          else hazard.downvotes = Math.max(0, (hazard.downvotes || 0) - 1);
+          hazard.votes = hazard.votes.filter(v => v.userId !== userId);
+        }
+        if (!existingVote || existingVote.type !== voteType) {
+          if (voteType === 'up') hazard.upvotes = (hazard.upvotes || 0) + 1;
+          else hazard.downvotes = (hazard.downvotes || 0) + 1;
+          if (!hazard.votes) hazard.votes = [];
+          hazard.votes.push({ userId, type: voteType });
+        }
+        // Reflect trust score from backend if provided
+        if (data.trustScore !== undefined) hazard.trustScore = data.trustScore;
+        return { success: true, hazard, trustScore: data.trustScore, newStatus: data.newStatus };
+      }
+      return { success: false, error: data.message || 'Vote failed' };
+    } catch (err) {
+      console.error('voteHazard network error:', err);
+      // Graceful fallback: local-only optimistic update
+      const existingVote = hazard.votes?.find(v => v.userId === userId);
+      if (existingVote) {
+        if (existingVote.type === 'up') hazard.upvotes = Math.max(0, (hazard.upvotes || 0) - 1);
+        else hazard.downvotes = Math.max(0, (hazard.downvotes || 0) - 1);
+        hazard.votes = hazard.votes.filter(v => v.userId !== userId);
+      }
+      if (!existingVote || existingVote.type !== voteType) {
+        if (voteType === 'up') hazard.upvotes = (hazard.upvotes || 0) + 1;
+        else hazard.downvotes = (hazard.downvotes || 0) + 1;
+        if (!hazard.votes) hazard.votes = [];
+        hazard.votes.push({ userId, type: voteType });
+      }
+      hazard.trustScore = Math.min(1, Math.max(0, (hazard.upvotes || 0) / ((hazard.upvotes || 0) + (hazard.downvotes || 0) + 1)));
+      return { success: true, hazard };
     }
-
-    if (!existingVote || existingVote.type !== voteType) {
-      if (voteType === 'up') hazard.upvotes++;
-      else hazard.downvotes++;
-      hazard.votes.push({ userId, type: voteType });
-    }
-
-    hazard.trustScore = Math.min(1, Math.max(0, hazard.upvotes / (hazard.upvotes + hazard.downvotes + 1)));
-    return { success: true, hazard };
   }
 
   // Statistics mock generated from fetched data
@@ -1382,30 +1420,85 @@ class UI {
     if (!AppData.isAuthenticated) return;
     const user = AppData.currentUser;
 
-    const elements = {
-      'profile-name': user.name || user.username || 'Citizen',
-      'trust-score': user.trustScore,
-      'reports-submitted': user.reportsSubmitted,
-      'upvotes-received': user.upvotesReceived || 0,
-      'accuracy-rate': (user.accuracyRate != null ? user.accuracyRate + '%' : '95%'),
-      'response-time': (user.responseTime != null ? user.responseTime + 'm' : '< 5m')
-    };
-
-    Object.entries(elements).forEach(([id, value]) => {
-      const element = document.getElementById(id);
-      if (element) element.textContent = value;
-    });
-
-    const trustFill = document.getElementById('trust-score-fill');
-    if (trustFill) trustFill.style.width = user.trustScore + '%';
+    // Show name immediately from cached session
+    const profileNameEl = document.getElementById('profile-name');
+    if (profileNameEl) profileNameEl.textContent = user.name || user.username || 'Citizen';
 
     const mobileUsername = document.getElementById('mobile-username');
-    const mobileTrustScore = document.getElementById('mobile-trust-score');
-    if (mobileUsername) mobileUsername.textContent = user.username;
-    if (mobileTrustScore) mobileTrustScore.textContent = user.trustScore;
+    if (mobileUsername) mobileUsername.textContent = user.name || user.username || 'Citizen';
 
-    this.renderBadges(user.badges || ['Active Reporter']);
-    this.renderActivityTimeline();
+    // Show loading placeholders while fetching real data
+    ['reports-submitted', 'upvotes-received', 'accuracy-rate', 'trust-score', 'response-time']
+      .forEach(id => { const el = document.getElementById(id); if (el) el.textContent = '…'; });
+
+    this.renderBadges(['⏳ Loading...']);
+
+    // Fetch REAL stats from backend
+    fetch(`${API_BASE_URL}/intelligence/user-stats/${user.id}`)
+      .then(r => r.json())
+      .then(data => {
+        if (!data.success) throw new Error(data.message);
+        const s = data.stats;
+
+        const elements = {
+          'profile-name':      user.name || user.username || 'Citizen',
+          'trust-score':       s.trustScore,
+          'reports-submitted': s.totalReports,
+          'upvotes-received':  s.confirmations || 0,
+          'accuracy-rate':     s.accuracyRate + '%',
+          'response-time':     s.totalReports > 0 ? '< 5m' : 'N/A'
+        };
+        Object.entries(elements).forEach(([id, value]) => {
+          const el = document.getElementById(id);
+          if (el) el.textContent = value;
+        });
+
+        const trustFill = document.getElementById('trust-score-fill');
+        if (trustFill) trustFill.style.width = s.trustScore + '%';
+
+        const mobileTrustScore = document.getElementById('mobile-trust-score');
+        if (mobileTrustScore) mobileTrustScore.textContent = s.trustScore;
+
+        // Update AppData.currentUser with real data for subsequent renders
+        AppData.currentUser = {
+          ...AppData.currentUser,
+          trustScore: s.trustScore,
+          reportsSubmitted: s.totalReports,
+          upvotesReceived: s.confirmations || 0,
+          accuracyRate: s.accuracyRate,
+          civicPoints: s.civicPoints,
+          trustTier: s.trustTier
+        };
+
+        this.renderBadges(data.badges || ['🌱 Newcomer']);
+        this.renderActivityTimeline(data.recentActivity || []);
+
+        // Show civic points & trust tier if elements exist
+        const tierEl = document.getElementById('trust-tier') || document.getElementById('user-tier');
+        if (tierEl) tierEl.textContent = s.trustTier;
+        const pointsEl = document.getElementById('civic-points') || document.getElementById('user-points');
+        if (pointsEl) pointsEl.textContent = s.civicPoints + ' pts';
+      })
+      .catch(err => {
+        console.warn('Could not load real profile stats, using session cache:', err.message);
+        // Fallback to whatever we have in session
+        const elements = {
+          'profile-name':      user.name || user.username || 'Citizen',
+          'trust-score':       user.trustScore || 75,
+          'reports-submitted': user.reportsSubmitted || 0,
+          'upvotes-received':  user.upvotesReceived || 0,
+          'accuracy-rate':     (user.accuracyRate != null ? user.accuracyRate + '%' : '—'),
+          'response-time':     '< 5m'
+        };
+        Object.entries(elements).forEach(([id, value]) => {
+          const el = document.getElementById(id);
+          if (el) el.textContent = value;
+        });
+        const trustFill = document.getElementById('trust-score-fill');
+        if (trustFill) trustFill.style.width = (user.trustScore || 75) + '%';
+        this.renderBadges(user.badges?.length ? user.badges : ['🌱 Newcomer']);
+        this.renderActivityTimeline([]);
+      });
   }
 
   static renderBadges(badges) {
@@ -1415,26 +1508,28 @@ class UI {
     badges.forEach(badge => {
       const badgeElement = document.createElement('div');
       badgeElement.className = 'badge';
-      badgeElement.innerHTML = `🏆 ${badge}`;
+      badgeElement.textContent = badge;
       badgesList.appendChild(badgeElement);
     });
   }
 
-  static renderActivityTimeline() {
+  static renderActivityTimeline(activities = []) {
     const timeline = document.getElementById('activity-timeline');
     if (!timeline) return;
-    const activities = [
-      { icon: '📍', title: 'Joined HazardAlert', time: 'Recently' }
-    ];
+
+    if (!activities.length) {
+      activities = [{ icon: '📍', title: 'Joined HazardAlert', time: 'Recently', status: '' }];
+    }
+
     timeline.innerHTML = '';
     activities.forEach(activity => {
       const item = document.createElement('div');
       item.className = 'activity-item';
       item.innerHTML = `
-        <div class="activity-icon">${activity.icon}</div>
+        <div class="activity-icon">${activity.icon || '📍'}</div>
         <div class="activity-content">
-          <div class="activity-title">${activity.title}</div>
-          <div class="activity-time">${activity.time}</div>
+          <div class="activity-title">${activity.title}${activity.status ? ` <span style="font-size:11px;color:#64748b;">(${activity.status})</span>` : ''}</div>
+          <div class="activity-time">${activity.time || ''}</div>
         </div>
       `;
       timeline.appendChild(item);

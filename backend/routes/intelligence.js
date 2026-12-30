@@ -1826,7 +1826,447 @@ router.post('/notifications/mark-all-read', async (req, res) => {
   }
 });
 
+
+// ══════════════════════════════════════════════════════════════════════════
+//  MISSING ROUTE 1: GET /api/intelligence/priority-queue
+//  Returns all pending hazards ranked by composite score:
+//  Severity (max 40) + SLA Breach (max 30) + Demand Count (max 20) + Age (max 10)
+// ══════════════════════════════════════════════════════════════════════════
+router.get('/priority-queue', async (req, res) => {
+  try {
+    const cached = cacheGet('priority-queue');
+    if (cached) return res.json(cached);
+
+    const SLA_HOURS = { critical: 48, high: 120, medium: 360, low: 720 };
+    const SEV_SCORE = { critical: 40, high: 30, medium: 20, low: 10 };
+    const SEV_EMOJI = { critical: '🚨', high: '🔴', medium: '🟡', low: '🟢' };
+    const SEV_COLOR = { critical: '#dc2626', high: '#ea580c', medium: '#f59e0b', low: '#22c55e' };
+
+    const [rows] = await pool.query(
+      `SELECT h.id, h.hazard_type, h.severity, h.latitude, h.longitude,
+              h.description, h.status, h.created_at, h.escalation_level,
+              COALESCE(d.demand_count, 0) AS demand_count
+       FROM hazards h
+       LEFT JOIN (
+         SELECT hazard_id, COUNT(*) AS demand_count FROM verifications
+         WHERE response_type = 'demand' GROUP BY hazard_id
+       ) d ON d.hazard_id = h.id
+       WHERE h.status NOT IN ('resolved', 'false_report')
+       ORDER BY h.created_at ASC`
+    );
+
+    const now = Date.now();
+    const queue = rows.map(h => {
+      const sev = (h.severity || 'low').toLowerCase();
+      const hoursElapsed = (now - new Date(h.created_at).getTime()) / 3600000;
+      const slaHours = SLA_HOURS[sev] || 720;
+      const slaBreached = hoursElapsed > slaHours;
+      const slaBreachDays = slaBreached ? Math.floor((hoursElapsed - slaHours) / 24) : 0;
+      const daysPending = Math.floor(hoursElapsed / 24);
+
+      // Score components
+      const sevScore = SEV_SCORE[sev] || 10;
+      const slaScore = slaBreached ? Math.min(30, 10 + slaBreachDays * 2) : 0;
+      const demandScore = Math.min(20, (h.demand_count || 0) * 4);
+      const ageScore = Math.min(10, Math.floor(daysPending / 3));
+      const totalScore = sevScore + slaScore + demandScore + ageScore;
+
+      const level = totalScore >= 70 ? 'CRITICAL' : totalScore >= 50 ? 'HIGH' : totalScore >= 30 ? 'MEDIUM' : 'LOW';
+      const lat = parseFloat(h.latitude).toFixed(6);
+      const lng = parseFloat(h.longitude).toFixed(6);
+
+      return {
+        id: h.id,
+        type: h.hazard_type || 'Unknown',
+        severity: sev,
+        location: `Lat ${lat}, Lng ${lng}`,
+        daysPending,
+        hoursElapsed: Math.floor(hoursElapsed),
+        slaBreach: slaBreached,
+        slaBreachDays,
+        demandCount: h.demand_count || 0,
+        score: totalScore,
+        level,
+        emoji: SEV_EMOJI[sev] || '⚠️',
+        color: SEV_COLOR[sev] || '#f59e0b',
+        mapsUrl: `https://www.google.com/maps?q=${lat},${lng}`,
+        breakdown: { severity: sevScore, sla: slaScore, demand: demandScore, age: ageScore }
+      };
+    }).sort((a, b) => b.score - a.score);
+
+    const summary = {
+      total: queue.length,
+      critical: queue.filter(h => h.severity === 'critical').length,
+      high: queue.filter(h => h.severity === 'high').length,
+      medium: queue.filter(h => h.severity === 'medium').length,
+      slaBreached: queue.filter(h => h.slaBreach).length,
+      topScore: queue[0]?.score || 0
+    };
+
+    const result = { success: true, queue, summary, generatedAt: new Date().toISOString() };
+    cacheSet('priority-queue', result, 3 * 60 * 1000); // 3-min cache
+    res.json(result);
+  } catch (err) {
+    console.error('Priority queue error:', err.message);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+
+// ══════════════════════════════════════════════════════════════════════════
+//  MISSING ROUTE 2: GET /api/intelligence/city-health
+//  Returns a 0-100 city health score with grade, deductions, and stats
+// ══════════════════════════════════════════════════════════════════════════
+router.get('/city-health', async (req, res) => {
+  try {
+    const cached = cacheGet('city-health');
+    if (cached) return res.json(cached);
+
+    const [[stats]] = await pool.query(
+      `SELECT
+        COUNT(*) AS total,
+        SUM(status = 'resolved') AS resolved,
+        SUM(status NOT IN ('resolved','false_report')) AS pending,
+        SUM(severity = 'critical' AND status NOT IN ('resolved','false_report')) AS critical_pending,
+        MAX(CASE WHEN status NOT IN ('resolved','false_report') THEN DATEDIFF(NOW(), created_at) ELSE 0 END) AS oldest_days
+       FROM hazards`
+    );
+
+    const SLA_HOURS = { critical: 48, high: 120, medium: 360, low: 720 };
+    const [allPending] = await pool.query(
+      `SELECT severity, created_at FROM hazards WHERE status NOT IN ('resolved','false_report')`
+    );
+    const now = Date.now();
+    let slaBreached = 0;
+    allPending.forEach(h => {
+      const hrs = (now - new Date(h.created_at).getTime()) / 3600000;
+      if (hrs > (SLA_HOURS[(h.severity || 'low').toLowerCase()] || 720)) slaBreached++;
+    });
+
+    const total = stats.total || 0;
+    const resolved = stats.resolved || 0;
+    const pending = stats.pending || 0;
+    const criticalPending = stats.critical_pending || 0;
+    const oldestDays = stats.oldest_days || 0;
+    const resolutionRate = total > 0 ? Math.round((resolved / total) * 100) : 100;
+
+    // Score deductions
+    const dedCritical = Math.min(40, criticalPending * 8);
+    const dedSla = Math.min(30, slaBreached * 5);
+    const dedResolution = Math.max(0, Math.round((1 - resolutionRate / 100) * 20));
+    const dedAge = Math.min(10, Math.floor(oldestDays / 10));
+    const score = Math.max(0, 100 - dedCritical - dedSla - dedResolution - dedAge);
+
+    const grade = score >= 90 ? 'A+' : score >= 80 ? 'A' : score >= 70 ? 'B' : score >= 60 ? 'C' : score >= 50 ? 'D' : 'F';
+    const color = score >= 70 ? '#22c55e' : score >= 50 ? '#f59e0b' : '#dc2626';
+    const status = score >= 80 ? 'Excellent' : score >= 60 ? 'Moderate' : score >= 40 ? 'Poor' : 'Critical';
+    const message = `Hyderabad road health is ${status.toLowerCase()} — ${criticalPending} critical hazards unresolved`;
+
+    const result = {
+      success: true,
+      cityHealth: {
+        score, grade, color, status, message,
+        deductions: { criticalHazards: dedCritical, slaBreaches: dedSla, lowResolution: dedResolution, oldestHazardAge: dedAge },
+        stats: { total, resolved, pending, critical_pending: criticalPending, sla_breached: slaBreached, resolutionRate, oldestHazardDays: oldestDays }
+      }
+    };
+    cacheSet('city-health', result, 5 * 60 * 1000); // 5-min cache
+    res.json(result);
+  } catch (err) {
+    console.error('City health error:', err.message);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+
+// ══════════════════════════════════════════════════════════════════════════
+//  MISSING ROUTE 3: GET /api/intelligence/shame-board
+//  Returns worst unresolved hazards sorted by shame score (severity × days)
+// ══════════════════════════════════════════════════════════════════════════
+router.get('/shame-board', async (req, res) => {
+  try {
+    const cached = cacheGet('shame-board');
+    if (cached) return res.json(cached);
+
+    const SEV_WEIGHT = { critical: 4, high: 3, medium: 2, low: 1 };
+    const SEV_DAMAGE = { critical: 45000, high: 25000, medium: 12000, low: 5000 }; // ₹ per day
+
+    const [rows] = await pool.query(
+      `SELECT h.id, h.hazard_type, h.severity, h.latitude, h.longitude,
+              h.description, h.created_at, h.escalation_level,
+              COALESCE(d.demand_count, 0) AS demand_count
+       FROM hazards h
+       LEFT JOIN (
+         SELECT hazard_id, COUNT(*) AS demand_count FROM verifications
+         WHERE response_type = 'demand' GROUP BY hazard_id
+       ) d ON d.hazard_id = h.id
+       WHERE h.status NOT IN ('resolved', 'false_report')
+       ORDER BY h.created_at ASC
+       LIMIT 50`
+    );
+
+    const [[totals]] = await pool.query(
+      `SELECT COUNT(*) AS total,
+              SUM(status = 'resolved') AS resolved,
+              SUM(status NOT IN ('resolved','false_report')) AS pending,
+              SUM(severity = 'critical' AND status NOT IN ('resolved','false_report')) AS criticalOverdue
+       FROM hazards`
+    );
+
+    const now = Date.now();
+    const shameboard = rows.map(h => {
+      const sev = (h.severity || 'low').toLowerCase();
+      const daysPending = Math.max(1, Math.floor((now - new Date(h.created_at).getTime()) / 86400000));
+      const shameScore = (SEV_WEIGHT[sev] || 1) * daysPending;
+      const damagePerDay = SEV_DAMAGE[sev] || 5000;
+      const estimatedDamageINR = daysPending * damagePerDay;
+      const lat = parseFloat(h.latitude).toFixed(5);
+      const lng = parseFloat(h.longitude).toFixed(5);
+      const hazardText = encodeURIComponent(`🚨 ${h.hazard_type} at Lat ${lat}, Lng ${lng} — ${daysPending} days unresolved! Report on HazardAlert`);
+
+      return {
+        id: h.id,
+        type: h.hazard_type || 'Unknown Hazard',
+        severity: sev,
+        location: `Lat ${lat}, Lng ${lng}`,
+        daysPending,
+        shameScore,
+        demandCount: h.demand_count || 0,
+        estimatedDamageINR,
+        mapsUrl: `https://www.google.com/maps?q=${lat},${lng}`,
+        shareLinks: {
+          whatsapp: `https://api.whatsapp.com/send?text=${hazardText}`,
+          twitter: `https://twitter.com/intent/tweet?text=${hazardText}&hashtags=GHMC,HazardAlert,FixMyRoad`,
+          mla: `https://api.whatsapp.com/send?text=Respected%20MLA%2C%20${hazardText}`
+        }
+      };
+    }).sort((a, b) => b.shameScore - a.shameScore);
+
+    const total = totals.total || 0;
+    const resolved = totals.resolved || 0;
+    const resolutionRate = total > 0 ? Math.round((resolved / total) * 100) : 100;
+    const grade = resolutionRate >= 80 ? 'A' : resolutionRate >= 60 ? 'B' : resolutionRate >= 40 ? 'C' : resolutionRate >= 20 ? 'D' : 'F';
+
+    const result = {
+      success: true,
+      shameboard,
+      summary: {
+        totalPending: totals.pending || 0,
+        criticalOverdue: totals.criticalOverdue || 0,
+        resolutionRate,
+        grade
+      },
+      generatedAt: new Date().toISOString()
+    };
+    cacheSet('shame-board', result, 3 * 60 * 1000);
+    res.json(result);
+  } catch (err) {
+    console.error('Shame board error:', err.message);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+
+// ══════════════════════════════════════════════════════════════════════════
+//  MISSING ROUTE 4: GET /api/intelligence/accountability
+//  Government accountability score — used by UnprecedentedEngine
+// ══════════════════════════════════════════════════════════════════════════
+router.get('/accountability', async (req, res) => {
+  try {
+    const cached = cacheGet('accountability');
+    if (cached) return res.json(cached);
+
+    const [[m]] = await pool.query(
+      `SELECT
+        COUNT(*) AS totalHazards,
+        SUM(status = 'resolved') AS resolved,
+        SUM(status NOT IN ('resolved','false_report')) AS pending,
+        SUM(severity = 'critical' AND status NOT IN ('resolved','false_report')) AS criticalOverdue,
+        AVG(CASE WHEN status = 'resolved' THEN DATEDIFF(updated_at, created_at) ELSE NULL END) AS avgDaysToFix
+       FROM hazards`
+    );
+
+    const SLA_HOURS = { critical: 48, high: 120, medium: 360, low: 720 };
+    const [allPending] = await pool.query(
+      `SELECT severity, created_at FROM hazards WHERE status NOT IN ('resolved','false_report')`
+    );
+    const now = Date.now();
+    let slaBreached = 0;
+    allPending.forEach(h => {
+      const hrs = (now - new Date(h.created_at).getTime()) / 3600000;
+      if (hrs > (SLA_HOURS[(h.severity || 'low').toLowerCase()] || 720)) slaBreached++;
+    });
+
+    const total = m.totalHazards || 0;
+    const resolved = m.resolved || 0;
+    const criticalOverdue = m.criticalOverdue || 0;
+    const avgDaysToFix = m.avgDaysToFix ? Math.round(m.avgDaysToFix) : null;
+    const resolutionRate = total > 0 ? (resolved / total) * 100 : 100;
+
+    // Score: start at 100, deduct for failures
+    let score = 100;
+    score -= Math.min(40, criticalOverdue * 8);   // -8 per critical overdue hazard
+    score -= Math.min(20, slaBreached * 3);        // -3 per SLA breach
+    score -= Math.max(0, Math.round((1 - resolutionRate / 100) * 30)); // -30 for 0% resolution
+    if (avgDaysToFix && avgDaysToFix > 7) score -= Math.min(10, Math.floor(avgDaysToFix / 7) * 2);
+    score = Math.max(0, Math.round(score));
+
+    const grade = score >= 90 ? 'A+' : score >= 80 ? 'A' : score >= 70 ? 'B' : score >= 60 ? 'C' : score >= 50 ? 'D' : 'F';
+    const color = score >= 70 ? '#22c55e' : score >= 50 ? '#f59e0b' : '#dc2626';
+    const verdict = score >= 80 ? 'Performing Well' : score >= 60 ? 'Needs Improvement' : score >= 40 ? 'Poor Performance' : 'Failing Citizens';
+
+    const result = {
+      success: true,
+      accountabilityScore: score,
+      grade, color, verdict,
+      metrics: { totalHazards: total, resolved, pending: m.pending || 0, criticalOverdue, slaBreached, avgDaysToFix, resolutionRate: Math.round(resolutionRate) },
+      generatedAt: new Date().toISOString()
+    };
+    cacheSet('accountability', result, 5 * 60 * 1000);
+    res.json(result);
+  } catch (err) {
+    console.error('Accountability error:', err.message);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+
+// ══════════════════════════════════════════════════════════════════════════
+//  MISSING ROUTE 5: POST /api/intelligence/demand/:hazardId
+//  Citizen "Demand Fix" button — records a demand vote via verifications table
+// ══════════════════════════════════════════════════════════════════════════
+router.post('/demand/:hazardId', async (req, res) => {
+  try {
+    const { hazardId } = req.params;
+    const userId = req.body?.userId || 0;
+
+    // Check hazard exists
+    const [[hazard]] = await pool.query(
+      `SELECT id, hazard_type, severity FROM hazards WHERE id = ?`, [hazardId]
+    );
+    if (!hazard) return res.status(404).json({ success: false, message: 'Hazard not found' });
+
+    // Record demand in verifications (response_type = 'demand')
+    await pool.query(
+      `INSERT INTO verifications (hazard_id, user_id, response_type, created_at)
+       VALUES (?, ?, 'demand', NOW())
+       ON DUPLICATE KEY UPDATE created_at = NOW()`,
+      [hazardId, userId || 0]
+    ).catch(() => {
+      // If unique constraint fails, user already demanded — still count
+    });
+
+    // Count total demands
+    const [[{ totalDemands }]] = await pool.query(
+      `SELECT COUNT(*) AS totalDemands FROM verifications
+       WHERE hazard_id = ? AND response_type = 'demand'`, [hazardId]
+    );
+
+    const isPressureZone = totalDemands >= 10;
+
+    // Invalidate related caches
+    _cache.delete('priority-queue');
+    _cache.delete('shame-board');
+
+    res.json({
+      success: true,
+      totalDemands,
+      isPressureZone,
+      message: isPressureZone
+        ? `⚡ Pressure Zone! ${totalDemands} citizens demanding action!`
+        : `📢 Demand recorded! ${totalDemands} total demands for this hazard.`
+    });
+  } catch (err) {
+    console.error('Demand error:', err.message);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+
+// ══════════════════════════════════════════════════════════════════════════
+//  MISSING ROUTE 6: GET /api/intelligence/user-stats/:userId
+//  Returns real civic stats for profile page: reports, verifications, points, badges
+// ══════════════════════════════════════════════════════════════════════════
+router.get('/user-stats/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    const [[user]] = await pool.query(
+      `SELECT id, name, email, role, civic_points, trust_tier, created_at FROM users WHERE id = ?`, [userId]
+    );
+    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+
+    const [[reportStats]] = await pool.query(
+      `SELECT COUNT(*) AS totalReports,
+              SUM(status = 'verified') AS verifiedReports,
+              SUM(status = 'resolved') AS resolvedReports,
+              SUM(severity = 'critical') AS criticalReports
+       FROM hazards WHERE user_id = ?`, [userId]
+    );
+
+    const [[verifyStats]] = await pool.query(
+      `SELECT COUNT(*) AS totalVerifications,
+              SUM(response_type = 'confirm') AS confirmations,
+              SUM(response_type = 'reject') AS rejections,
+              SUM(photo_proof IS NOT NULL) AS photoProofs
+       FROM verifications WHERE user_id = ?`, [userId]
+    );
+
+    const totalReports = reportStats?.totalReports || 0;
+    const verifiedReports = reportStats?.verifiedReports || 0;
+    const accuracyRate = totalReports > 0 ? Math.round((verifiedReports / totalReports) * 100) : 0;
+    const civicPoints = user.civic_points || 0;
+
+    // Generate badges based on activity
+    const badges = [];
+    if (totalReports >= 1) badges.push('🚨 First Responder');
+    if (totalReports >= 5) badges.push('📍 Active Reporter');
+    if (totalReports >= 20) badges.push('🦺 Civic Guardian');
+    if (verifiedReports >= 3) badges.push('✅ Trusted Reporter');
+    if (verifyStats?.totalVerifications >= 10) badges.push('👁️ Eagle Eye Witness');
+    if (verifyStats?.photoProofs >= 5) badges.push('📸 Photo Evidence Pro');
+    if (reportStats?.criticalReports >= 2) badges.push('🚨 Crisis Reporter');
+    if (civicPoints >= 100) badges.push('💎 Civic Champion');
+    if (badges.length === 0) badges.push('🌱 Newcomer');
+
+    // Recent activity timeline
+    const [recentReports] = await pool.query(
+      `SELECT id, hazard_type, severity, status, created_at FROM hazards
+       WHERE user_id = ? ORDER BY created_at DESC LIMIT 5`, [userId]
+    );
+
+    res.json({
+      success: true,
+      stats: {
+        totalReports,
+        verifiedReports,
+        resolvedReports: reportStats?.resolvedReports || 0,
+        totalVerifications: verifyStats?.totalVerifications || 0,
+        confirmations: verifyStats?.confirmations || 0,
+        photoProofs: verifyStats?.photoProofs || 0,
+        accuracyRate,
+        civicPoints,
+        trustTier: user.trust_tier || 'Newcomer',
+        trustScore: Math.min(100, 50 + civicPoints),
+        memberSince: user.created_at
+      },
+      badges,
+      recentActivity: recentReports.map(r => ({
+        icon: r.severity === 'critical' ? '🚨' : '📍',
+        title: `Reported ${r.hazard_type}`,
+        status: r.status,
+        time: new Date(r.created_at).toLocaleDateString('en-IN')
+      }))
+    });
+  } catch (err) {
+    console.error('User stats error:', err.message);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+
 module.exports = router;
+
 
 
 
