@@ -287,7 +287,14 @@ Covered scenarios include: registration & duplicate email (`409`), privilege esc
 
 ## Code0 (`frigga.code0`) AI Development Experience
 
-Genuine Code0 VS Code extension activity logs are tracked in [docs/code0-log.md](docs/code0-log.md). All 5 entries are explicitly marked `PENDING` until executed inside VS Code — no AI usage logs or responses are fabricated.
+**4 genuine, independently reviewed Code0 (`CodeZero`) activities** are documented in full inside [docs/code0-log.md](docs/code0-log.md):
+
+1. **Legacy MySQL/JS → MERN Migration Comparison** (`138 files changed, +19,940 / -22,824`) — Verified security, MongoDB, and React modularization deltas; flagged outdated checklist items (legacy screenshots were already removed, orphan-cleanup tests and pagination UI already existed).
+2. **MongoDB / Mongoose Schema & Indexing Review** (`52s · 70k tokens`) — Confirmed GeoJSON `[lng, lat]` order, unique `{ hazard, user }` vote index, and `select: false` password hiding; rejected a redundant `{ email, role }` compound index suggestion.
+3. **REST API Security, RBAC & Express 5 Audit** (`3m 1s · 167k tokens`) — Confirmed Express-5-safe `req.validatedQuery`, JWT/RBAC, and Zod validation; independently caught a hallucinated claim (`getHazardById` does *not* call `canUserManageHazard()` — it is intentionally public).
+4. **Priority Scoring Edge Cases & Fairness Audit** (`1m 25s · 43k tokens`) — Highlighted geographic bias from the curated Hyderabad `300m` bonus; caught two imprecise statements (static reading vs. actual Vitest execution, and terminal age freeze vs. "no scoring").
+
+_(Activity 5 remains marked `PENDING` in [docs/code0-log.md](docs/code0-log.md) until executed in VS Code — no AI usage logs are fabricated.)_
 
 ---
 
