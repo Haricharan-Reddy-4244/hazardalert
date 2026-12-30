@@ -9,9 +9,9 @@ function notFoundHandler(req, _res, next) {
 }
 
 function errorHandler(err, _req, res, _next) {
-  let statusCode = err.statusCode || 500;
+  let statusCode = err.statusCode || err.status || 500;
   let message = err.message || 'Internal server error';
-  let code = err.code || 'INTERNAL_ERROR';
+  let code = err.code || (statusCode === 413 ? 'PAYLOAD_TOO_LARGE' : 'INTERNAL_ERROR');
   let details = err.details || null;
 
   // Mongoose invalid ObjectId cast

@@ -1,11 +1,13 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from '../context/ToastContext';
 import { AuthProvider } from '../context/AuthContext';
 import { ProtectedRoute, AdminRoute } from '../components/guards/ProtectedRoute';
 import { HazardCard } from '../components/hazards/HazardCard';
+import { ErrorBanner } from '../components/ui/States';
 import { LandingPage } from '../pages/LandingPage';
 import { authApi } from '../api/authApi';
 import { hazardApi } from '../api/hazardApi';
@@ -153,5 +155,50 @@ describe('Route Guards & Dashboard Components', () => {
     expect(await screen.findByText('14')).toBeInTheDocument();
     expect(screen.getByText('14%')).toBeInTheDocument();
     expect(screen.getByText(/no black-box rankings/i)).toBeInTheDocument();
+  });
+
+  it('shows graceful fallback when LandingPage stats request fails', async () => {
+    authApi.me.mockRejectedValue(new Error('anon'));
+    hazardApi.publicStats.mockRejectedValue(new Error('offline'));
+
+    renderApp(<LandingPage />, '/');
+
+    expect(
+      await screen.findByText(/live report counts appear once the api server is connected/i)
+    ).toBeInTheDocument();
+  });
+
+  it('renders loading state before redirecting while auth is still resolving', () => {
+    localStorage.setItem(TOKEN_STORAGE_KEY, 'pending-token');
+    authApi.me.mockReturnValue(new Promise(() => {}));
+
+    renderApp(
+      <Routes>
+        <Route path="/login" element={<div>Login Screen</div>} />
+        <Route
+          path="/dashboard"
+          element={
+            <ProtectedRoute>
+              <div>Secret Dashboard</div>
+            </ProtectedRoute>
+          }
+        />
+      </Routes>,
+      '/dashboard'
+    );
+
+    expect(screen.getByText(/checking your session/i)).toBeInTheDocument();
+    expect(screen.queryByText('Login Screen')).not.toBeInTheDocument();
+    expect(screen.queryByText('Secret Dashboard')).not.toBeInTheDocument();
+  });
+
+  it('invokes Retry callback on ErrorBanner click', async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+    render(<ErrorBanner message="Network request failed" onRetry={onRetry} />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Network request failed');
+    await user.click(screen.getByRole('button', { name: /retry/i }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });

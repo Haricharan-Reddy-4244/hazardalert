@@ -526,4 +526,77 @@ describe('HazardAlert REST API Integration Tests (Real MongoDB)', () => {
     expect(dash.status).toBe(200);
     expect(dash.body.summary.criticalActive).toBe(12);
   });
+
+  it('enforces pagination bounds, concurrent vote deduplication, partial coord checks, 413 payload limit, deleted-user JWT invalidation, and CORS headers', async () => {
+    const { res: owner } = await registerUser({ email: 'edgeowner@example.com' });
+    const { res: voter } = await registerUser({ email: 'edgevoter@example.com' });
+
+    // Pagination boundary validation
+    const badPages = await Promise.all([
+      request(app).get('/api/hazards?page=0'),
+      request(app).get('/api/hazards?page=1001'),
+      request(app).get('/api/hazards?limit=0'),
+      request(app).get('/api/hazards?limit=101'),
+      request(app).get('/api/hazards?page=1.5')
+    ]);
+    badPages.forEach((r) => expect(r.status).toBe(400));
+
+    const outOfRange = await request(app).get('/api/hazards?page=99&limit=10');
+    expect(outOfRange.status).toBe(200);
+    expect(outOfRange.body.hazards).toEqual([]);
+    expect(outOfRange.body.pagination.hasNextPage).toBe(false);
+
+    // Allowed CORS preflight
+    const preflight = await request(app)
+      .options('/api/hazards')
+      .set('Origin', 'http://localhost:5173')
+      .set('Access-Control-Request-Method', 'PATCH');
+    expect(preflight.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+    expect(preflight.headers['access-control-allow-methods']).toContain('PATCH');
+
+    // Create hazard for PATCH + concurrency checks
+    const created = await request(app)
+      .post('/api/hazards')
+      .set('Authorization', `Bearer ${owner.body.token}`)
+      .send(sampleHazardPayload());
+    const hazardId = created.body.hazard.id;
+
+    // PATCH latitude without longitude rejected
+    const partialCoords = await request(app)
+      .patch(`/api/hazards/${hazardId}`)
+      .set('Authorization', `Bearer ${owner.body.token}`)
+      .send({ latitude: 17.44 });
+    expect(partialCoords.status).toBe(400);
+
+    // Concurrent duplicate votes -> unique index allows only 1 vote record
+    const [r1, r2] = await Promise.all([
+      request(app)
+        .post(`/api/hazards/${hazardId}/vote`)
+        .set('Authorization', `Bearer ${voter.body.token}`)
+        .send({ voteType: 'confirm' }),
+      request(app)
+        .post(`/api/hazards/${hazardId}/vote`)
+        .set('Authorization', `Bearer ${voter.body.token}`)
+        .send({ voteType: 'confirm' })
+    ]);
+    const statuses = [r1.status, r2.status].sort();
+    expect(statuses).toEqual([201, 409]);
+    expect(await Vote.countDocuments({ hazard: hazardId, user: voter.body.user.id })).toBe(1);
+
+    // JSON payload > 1MB returns clean 413 PAYLOAD_TOO_LARGE
+    const huge = await request(app)
+      .post('/api/auth/login')
+      .set('Content-Type', 'application/json')
+      .send({ email: 'a@b.com', password: 'x'.repeat(1_200_000) });
+    expect(huge.status).toBe(413);
+    expect(huge.body.code).toBe('PAYLOAD_TOO_LARGE');
+
+    // Deleting user immediately invalidates their existing JWT
+    await User.findByIdAndDelete(voter.body.user.id);
+    const staleTokenRes = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${voter.body.token}`);
+    expect(staleTokenRes.status).toBe(401);
+    expect(staleTokenRes.body.code).toBe('USER_NOT_FOUND');
+  });
 });

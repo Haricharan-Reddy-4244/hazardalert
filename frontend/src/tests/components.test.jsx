@@ -34,6 +34,7 @@ function renderWithProviders(ui, initialRoute = '/') {
 describe('Auth Pages Validation', () => {
   beforeEach(() => {
     localStorage.clear();
+    vi.clearAllMocks();
   });
 
   it('shows inline validation error on empty login submit', async () => {

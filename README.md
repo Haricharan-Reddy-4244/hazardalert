@@ -247,13 +247,13 @@ npm run build
 | Suite | Command | Result |
 | --- | --- | --- |
 | Backend ESLint | `cd backend && npm run lint` | Passed (`0` errors) |
-| Backend Unit + Real MongoDB Integration | `cd backend && npm test` | **3/3 files, 21/21 tests passed** (`9.67s`, MongoDB `7.0.24` via `mongodb-memory-server`) |
+| Backend Unit + Real MongoDB Integration | `cd backend && npm test` | **3/3 files, 22/22 tests passed** (`20.21s`, MongoDB `7.0.24` via `mongodb-memory-server`) |
 | Socket.IO 3×3 Grid + Strict Prod CORS Probe | Inline Node verification against live HTTP server | Passed (`NEAR_GOT_ALERT: true`, `FAR_GOT_ALERT: false`, evil/prefix/localhost blocked in prod) |
-| Frontend Unit & Component Tests | `cd frontend && npm test` | **2/2 files, 9/9 tests passed** (`10.24s`, Vitest + RTL) |
-| Frontend Production Build | `cd frontend && npm run build` | Passed (`dist/` built in `10.97s`, zero chunk warnings) |
+| Frontend Unit & Component Tests | `cd frontend && npm test` | **2/2 files, 12/12 tests passed** (`21.76s`, Vitest + RTL) |
+| Frontend Production Build | `cd frontend && npm run build` | Passed (`dist/` built in `14.22s`, zero chunk warnings) |
 | Live Browser & Persistence Audit | Headless Edge CDP against live Vite + Express + persistent MongoDB `7.0.24` | **0 console errors, 0 page exceptions, 0 failed requests**; idempotent re-seed created `0` duplicates |
 
-Covered scenarios include: registration & duplicate email (`409`), privilege escalation blocked (`role: "admin"` forced to `"citizen"`), weak password rejection, invalid login (`401`), missing/expired JWT (`401 TOKEN_EXPIRED`), hazard CRUD & ownership enforcement (`403`), invalid coordinates (`400`), geospatial nearby query (`2dsphere`), self-vote block (`403`), duplicate vote prevention (`409`), vote update/withdraw lifecycle & post-resolution vote lock (`409 VOTING_CLOSED`), auto-verification threshold, admin-only RBAC (`403`), invalid lifecycle transition blocking (`400`), rejection reason enforcement, exact `criticalActive` KPI aggregation (`>10` docs), timestamped audit history, notification creation & `read-all`, malformed ObjectId (`400`), malformed JSON (`400 INVALID_JSON`), spoofed PNG magic-byte rejection (`400`), valid PNG upload + `nosniff` serving + orphan cleanup on validation failure + disk cleanup on delete, NoSQL `$ne` login sanitization, priority scoring boundaries/edge cases, Socket.IO 3×3 proximity room isolation, strict production CORS, React auth form validation, route guards (`ProtectedRoute`/`AdminRoute`), `HazardCard`, and live `LandingPage` stats.
+Covered scenarios include: registration & duplicate email (`409`), privilege escalation blocked (`role: "admin"` forced to `"citizen"`), weak password rejection, invalid login (`401`), missing/expired JWT (`401 TOKEN_EXPIRED`), deleted-user JWT invalidation (`401 USER_NOT_FOUND`), hazard CRUD & ownership enforcement (`403`), invalid/partial coordinates (`400`), geospatial nearby query (`2dsphere`), self-vote block (`403`), duplicate & **concurrent** vote prevention (`[201, 409]`, 1 DB doc), vote update/withdraw lifecycle & post-resolution vote lock (`409 VOTING_CLOSED`), auto-verification threshold, admin-only RBAC (`403`), invalid lifecycle transition blocking (`400`), rejection reason enforcement, exact `criticalActive` KPI aggregation (`>10` docs), pagination bounds (`0`, `1001`, `1.5`, out-of-range), CORS preflight headers, timestamped audit history, notification creation & `read-all`, malformed ObjectId (`400`), malformed JSON (`400 INVALID_JSON`), oversized JSON (`413 PAYLOAD_TOO_LARGE`), spoofed PNG magic-byte rejection (`400`), valid PNG upload + `nosniff` serving + orphan cleanup on validation failure + disk cleanup on delete, NoSQL `$ne` login sanitization, priority scoring boundaries/edge cases, Socket.IO 3×3 proximity room isolation, strict production CORS, React auth form validation, route guards & loading state (`ProtectedRoute`/`AdminRoute`), `ErrorBanner` retry, `HazardCard`, and `LandingPage` live stats + offline fallback.
 
 ---
 
@@ -287,14 +287,13 @@ Covered scenarios include: registration & duplicate email (`409`), privilege esc
 
 ## Code0 (`frigga.code0`) AI Development Experience
 
-**4 genuine, independently reviewed Code0 (`CodeZero`) activities** are documented in full inside [docs/code0-log.md](docs/code0-log.md):
+**5 of 5 genuine, independently reviewed Code0 (`CodeZero`) activities** are documented in full inside [docs/code0-log.md](docs/code0-log.md):
 
 1. **Legacy MySQL/JS → MERN Migration Comparison** (`138 files changed, +19,940 / -22,824`) — Verified security, MongoDB, and React modularization deltas; flagged outdated checklist items (legacy screenshots were already removed, orphan-cleanup tests and pagination UI already existed).
 2. **MongoDB / Mongoose Schema & Indexing Review** (`52s · 70k tokens`) — Confirmed GeoJSON `[lng, lat]` order, unique `{ hazard, user }` vote index, and `select: false` password hiding; rejected a redundant `{ email, role }` compound index suggestion.
 3. **REST API Security, RBAC & Express 5 Audit** (`3m 1s · 167k tokens`) — Confirmed Express-5-safe `req.validatedQuery`, JWT/RBAC, and Zod validation; independently caught a hallucinated claim (`getHazardById` does *not* call `canUserManageHazard()` — it is intentionally public).
 4. **Priority Scoring Edge Cases & Fairness Audit** (`1m 25s · 43k tokens`) — Highlighted geographic bias from the curated Hyderabad `300m` bonus; caught two imprecise statements (static reading vs. actual Vitest execution, and terminal age freeze vs. "no scoring").
-
-_(Activity 5 remains marked `PENDING` in [docs/code0-log.md](docs/code0-log.md) until executed in VS Code — no AI usage logs are fabricated.)_
+5. **Automated Testing Gaps & Bug Fixing** — Implemented high-value suggested tests (concurrent duplicate votes, pagination bounds, CORS preflight, deleted-user JWT invalidation, `413` limit, `ErrorBanner` retry, `ProtectedRoute` loading, `LandingPage` offline fallback) and fixed a real `500 → 413` Express 5 error-handler bug (`err.status` vs. `err.statusCode`).
 
 ---
 
