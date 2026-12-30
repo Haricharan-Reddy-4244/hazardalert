@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Crosshair, ImagePlus, MapPin, Send, Trash2 } from 'lucide-react';
 import { hazardApi } from '../api/hazardApi';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { HazardMapView } from '../components/map/HazardMapView';
-import { LoadingState } from '../components/ui/States';
+import { ErrorBanner, LoadingState } from '../components/ui/States';
 import {
+  CITIZEN_EDITABLE_STATUSES,
   DEFAULT_CENTER,
   HAZARD_CATEGORIES,
   SEVERITY_OPTIONS
@@ -16,6 +18,7 @@ export function ReportHazardPage({ mode = 'create' }) {
   const { id } = useParams();
   const isEdit = mode === 'edit' && Boolean(id);
   const navigate = useNavigate();
+  const { user, isAdmin } = useAuth();
   const { showToast } = useToast();
 
   const [form, setForm] = useState({
@@ -34,6 +37,7 @@ export function ReportHazardPage({ mode = 'create' }) {
 
   const [nearbyWarnings, setNearbyWarnings] = useState([]);
   const [loadingInitial, setLoadingInitial] = useState(isEdit);
+  const [editBlockedReason, setEditBlockedReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -43,6 +47,18 @@ export function ReportHazardPage({ mode = 'create' }) {
       .getById(id)
       .then((res) => {
         const h = res.hazard;
+        const isOwner = user && h.reportedBy?.id === user.id;
+        if (!isAdmin && !isOwner) {
+          setEditBlockedReason('You can only edit your own hazard reports.');
+          return;
+        }
+        if (!isAdmin && !CITIZEN_EDITABLE_STATUSES.includes(h.status)) {
+          setEditBlockedReason(
+            `This report is currently "${h.status.replace(/_/g, ' ')}" and can no longer be edited.`
+          );
+          return;
+        }
+        setEditBlockedReason('');
         setForm({
           title: h.title || '',
           description: h.description || '',
@@ -56,7 +72,7 @@ export function ReportHazardPage({ mode = 'create' }) {
       })
       .catch((err) => setError(extractApiError(err, 'Failed to load hazard for editing.')))
       .finally(() => setLoadingInitial(false));
-  }, [id, isEdit]);
+  }, [id, isEdit, user, isAdmin]);
 
   // Duplicate proximity check (only in create mode)
   useEffect(() => {
@@ -167,6 +183,18 @@ export function ReportHazardPage({ mode = 'create' }) {
 
   if (loadingInitial) {
     return <LoadingState label="Loading hazard report..." />;
+  }
+
+  if (editBlockedReason) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-12">
+        <ErrorBanner message={editBlockedReason} />
+        <Link to={`/hazards/${id}`} className="btn-secondary mt-4">
+          <ArrowLeft className="h-4 w-4" />
+          Back to hazard details
+        </Link>
+      </div>
+    );
   }
 
   const displayedImage = previewUrl || (!removeImage ? resolveImageUrl(existingImageUrl) : null);

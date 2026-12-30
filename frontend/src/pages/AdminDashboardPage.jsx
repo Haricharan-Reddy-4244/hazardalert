@@ -27,6 +27,11 @@ export function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const [rejectTarget, setRejectTarget] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState('');
+  const [rejecting, setRejecting] = useState(false);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -55,21 +60,52 @@ export function AdminDashboardPage() {
     loadAll();
   }, [loadAll, lastEvent]);
 
+  useEffect(() => {
+    if (!rejectTarget || rejecting) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setRejectTarget(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [rejectTarget, rejecting]);
+
   const handleQuickStatus = async (hazardId, nextStatus) => {
-    let reason = '';
     if (nextStatus === 'rejected') {
-      reason = window.prompt('Enter rejection reason (minimum 5 characters):') || '';
-      if (reason.trim().length < 5) {
-        showToast('Rejection cancelled — reason must be at least 5 characters.', 'info');
-        return;
-      }
+      setRejectTarget(hazardId);
+      setRejectReason('');
+      setRejectError('');
+      return;
     }
     try {
-      const res = await adminApi.updateStatus(hazardId, { status: nextStatus, reason: reason.trim() });
+      const res = await adminApi.updateStatus(hazardId, { status: nextStatus, reason: '' });
       showToast(res.message, 'success');
       loadAll();
     } catch (err) {
       showToast(extractApiError(err, 'Transition rejected by server.'), 'error');
+    }
+  };
+
+  const handleConfirmReject = async (e) => {
+    e.preventDefault();
+    if (rejectReason.trim().length < 5) {
+      setRejectError('Please provide a reason of at least 5 characters.');
+      return;
+    }
+    setRejecting(true);
+    setRejectError('');
+    try {
+      const res = await adminApi.updateStatus(rejectTarget, {
+        status: 'rejected',
+        reason: rejectReason.trim()
+      });
+      showToast(res.message, 'success');
+      setRejectTarget(null);
+      setRejectReason('');
+      loadAll();
+    } catch (err) {
+      setRejectError(extractApiError(err, 'Could not reject report.'));
+    } finally {
+      setRejecting(false);
     }
   };
 
@@ -324,6 +360,54 @@ export function AdminDashboardPage() {
             Status workflow enforced on backend:{' '}
             {HAZARD_STATUSES.map((st) => STATUS_LABEL_MAP[st.value]).join(' · ')}
           </p>
+        </div>
+      )}
+
+      {rejectTarget && (
+        <div
+          className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reject-modal-title"
+        >
+          <form
+            onSubmit={handleConfirmReject}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-elevated"
+          >
+            <h2 id="reject-modal-title" className="text-base font-bold text-slate-900">
+              Reject Hazard Report
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Provide a clear reason for the reporter and audit trail (minimum 5 characters).
+            </p>
+            <textarea
+              rows={3}
+              maxLength={400}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="e.g., Duplicate of an active report on the same street block."
+              className="input-field mt-4"
+              autoFocus
+            />
+            {rejectError && (
+              <p role="alert" className="mt-2 text-xs font-medium text-red-600">
+                {rejectError}
+              </p>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={rejecting}
+                onClick={() => setRejectTarget(null)}
+                className="btn-secondary"
+              >
+                Cancel
+              </button>
+              <button type="submit" disabled={rejecting} className="btn-danger">
+                {rejecting ? 'Rejecting...' : 'Confirm Rejection'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

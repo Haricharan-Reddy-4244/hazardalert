@@ -163,6 +163,10 @@ const deleteVote = asyncHandler(async (req, res) => {
     throw new ApiError(404, 'Hazard report not found.', null, 'HAZARD_NOT_FOUND');
   }
 
+  if (TERMINAL_STATUSES.includes(hazard.status)) {
+    throw new ApiError(409, 'Voting is closed for resolved or rejected hazards.', null, 'VOTING_CLOSED');
+  }
+
   const vote = await Vote.findOneAndDelete({ hazard: hazard._id, user: req.user._id });
   if (!vote) {
     throw new ApiError(404, 'You have not voted on this hazard yet.', null, 'VOTE_NOT_FOUND');

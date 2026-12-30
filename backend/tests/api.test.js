@@ -5,10 +5,13 @@ require('./setupEnv');
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
+const fs = require('fs');
+const path = require('path');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
 const app = require('../src/app');
 const { connectDB, disconnectDB } = require('../src/config/db');
+const { UPLOAD_DIR } = require('../src/middleware/upload');
 const User = require('../src/models/User');
 const Hazard = require('../src/models/Hazard');
 const Vote = require('../src/models/Vote');
@@ -362,5 +365,165 @@ describe('HazardAlert REST API Integration Tests (Real MongoDB)', () => {
       .post('/api/auth/login')
       .send({ email: { $ne: '' }, password: { $ne: '' } });
     expect(nosqlLogin.status).toBe(400);
+
+    // Malformed JSON returns clean 400 INVALID_JSON
+    const badJson = await request(app)
+      .post('/api/auth/login')
+      .set('Content-Type', 'application/json')
+      .send('{bad json');
+    expect(badJson.status).toBe(400);
+    expect(badJson.body.code).toBe('INVALID_JSON');
+  });
+
+  it('handles PNG uploads, orphan cleanup on validation failure, and disk cleanup on delete', async () => {
+    const { res: citizen } = await registerUser({ email: 'upload@example.com' });
+    const pngBuf = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde
+    ]);
+
+    const beforeFiles = fs.readdirSync(UPLOAD_DIR);
+
+    // Valid PNG but invalid title -> validate() must clean up orphaned upload file
+    const badCreate = await request(app)
+      .post('/api/hazards')
+      .set('Authorization', `Bearer ${citizen.body.token}`)
+      .field('title', 'No')
+      .field('description', 'Valid description text long enough for schema')
+      .field('category', 'pothole')
+      .field('severity', 'low')
+      .field('latitude', '17.4375')
+      .field('longitude', '78.4483')
+      .attach('image', pngBuf, { filename: 'orphan.png', contentType: 'image/png' });
+    expect(badCreate.status).toBe(400);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fs.readdirSync(UPLOAD_DIR)).toEqual(beforeFiles);
+
+    // Valid PNG + valid payload -> saved and served with nosniff
+    const goodCreate = await request(app)
+      .post('/api/hazards')
+      .set('Authorization', `Bearer ${citizen.body.token}`)
+      .field('title', 'Verified PNG road hazard upload')
+      .field('description', 'Testing real multipart PNG upload and static file serving')
+      .field('category', 'pothole')
+      .field('severity', 'high')
+      .field('latitude', '17.4375')
+      .field('longitude', '78.4483')
+      .attach('image', pngBuf, { filename: 'road.png', contentType: 'image/png' });
+    expect(goodCreate.status).toBe(201);
+    const { id, imageUrl } = goodCreate.body.hazard;
+    expect(imageUrl).toMatch(/^\/uploads\/.+\.png$/);
+
+    const staticRes = await request(app).get(imageUrl);
+    expect(staticRes.status).toBe(200);
+    expect(staticRes.headers['x-content-type-options']).toBe('nosniff');
+
+    const fileOnDisk = path.join(UPLOAD_DIR, path.basename(imageUrl));
+    expect(fs.existsSync(fileOnDisk)).toBe(true);
+
+    const delRes = await request(app)
+      .delete(`/api/hazards/${id}`)
+      .set('Authorization', `Bearer ${citizen.body.token}`);
+    expect(delRes.status).toBe(200);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(fs.existsSync(fileOnDisk)).toBe(false);
+  });
+
+  it('supports vote update/withdraw, blocks edits/deletes/vote-withdraw after resolution, and counts >10 critical hazards accurately', async () => {
+    const { res: owner } = await registerUser({ email: 'lockowner@example.com' });
+    const { res: voter } = await registerUser({ email: 'lockvoter@example.com' });
+    const { token: adminToken } = await createAdminAndToken();
+
+    const created = await request(app)
+      .post('/api/hazards')
+      .set('Authorization', `Bearer ${owner.body.token}`)
+      .send(sampleHazardPayload());
+    const hazardId = created.body.hazard.id;
+
+    // Vote POST -> PUT -> DELETE -> re-POST
+    const vPost = await request(app)
+      .post(`/api/hazards/${hazardId}/vote`)
+      .set('Authorization', `Bearer ${voter.body.token}`)
+      .send({ voteType: 'confirm', note: 'Seen this morning' });
+    expect(vPost.status).toBe(201);
+
+    const vPut = await request(app)
+      .put(`/api/hazards/${hazardId}/vote`)
+      .set('Authorization', `Bearer ${voter.body.token}`)
+      .send({ voteType: 'dispute', note: 'Actually cleared' });
+    expect(vPut.status).toBe(200);
+    expect(vPut.body.hazard.confirmCount).toBe(0);
+    expect(vPut.body.hazard.disputeCount).toBe(1);
+
+    const vDel = await request(app)
+      .delete(`/api/hazards/${hazardId}/vote`)
+      .set('Authorization', `Bearer ${voter.body.token}`);
+    expect(vDel.status).toBe(200);
+    expect(vDel.body.hazard.disputeCount).toBe(0);
+
+    await request(app)
+      .post(`/api/hazards/${hazardId}/vote`)
+      .set('Authorization', `Bearer ${voter.body.token}`)
+      .send({ voteType: 'confirm' });
+
+    // Admin verifies then resolves
+    await request(app)
+      .patch(`/api/admin/hazards/${hazardId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'verified' });
+    await request(app)
+      .patch(`/api/admin/hazards/${hazardId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'resolved' });
+
+    // Resolved hazard blocks citizen edit, delete, and vote withdrawal
+    const lockedEdit = await request(app)
+      .patch(`/api/hazards/${hazardId}`)
+      .set('Authorization', `Bearer ${owner.body.token}`)
+      .send({ title: 'Attempted late edit' });
+    expect(lockedEdit.status).toBe(409);
+
+    const lockedDel = await request(app)
+      .delete(`/api/hazards/${hazardId}`)
+      .set('Authorization', `Bearer ${owner.body.token}`);
+    expect(lockedDel.status).toBe(409);
+
+    const lockedVoteDel = await request(app)
+      .delete(`/api/hazards/${hazardId}/vote`)
+      .set('Authorization', `Bearer ${voter.body.token}`);
+    expect(lockedVoteDel.status).toBe(409);
+    expect(lockedVoteDel.body.code).toBe('VOTING_CLOSED');
+
+    // Notifications read-all clears unread count
+    const readAll = await request(app)
+      .patch('/api/notifications/read-all')
+      .set('Authorization', `Bearer ${owner.body.token}`);
+    expect(readAll.status).toBe(200);
+    const notifsAfter = await request(app)
+      .get('/api/notifications')
+      .set('Authorization', `Bearer ${owner.body.token}`);
+    expect(notifsAfter.body.unreadCount).toBe(0);
+
+    // Seed 12 Critical active hazards directly to confirm dashboard counts > 10 (no .limit(10) bug)
+    const docs = Array.from({ length: 12 }, (_, idx) => ({
+      title: `Critical active hazard #${idx + 1}`,
+      description: 'Verification hazard for exact criticalActive KPI aggregation count.',
+      category: 'open_manhole',
+      severity: 'critical',
+      status: 'reported',
+      location: { type: 'Point', coordinates: [78.4483, 17.4375] },
+      reportedBy: owner.body.user.id,
+      priorityScore: 85,
+      priorityBand: 'Critical'
+    }));
+    await Hazard.insertMany(docs);
+
+    const dash = await request(app)
+      .get('/api/admin/dashboard')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(dash.status).toBe(200);
+    expect(dash.body.summary.criticalActive).toBe(12);
   });
 });

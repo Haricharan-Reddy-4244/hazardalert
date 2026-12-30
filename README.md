@@ -242,11 +242,12 @@ npm run build
 | Suite | Command | Result |
 | --- | --- | --- |
 | Backend ESLint | `cd backend && npm run lint` | Passed (`0` errors) |
-| Backend Unit + Real MongoDB Integration | `cd backend && npm test` | **3/3 files, 19/19 tests passed** (`7.19s`, MongoDB `7.0.24` via `mongodb-memory-server`) |
-| Frontend Unit & Component Tests | `cd frontend && npm test` | **1/1 file, 4/4 tests passed** (`25.06s`, Vitest + RTL) |
-| Frontend Production Build | `cd frontend && npm run build` | Passed (`dist/` built in `16.57s`, zero chunk warnings) |
+| Backend Unit + Real MongoDB Integration | `cd backend && npm test` | **3/3 files, 21/21 tests passed** (`9.67s`, MongoDB `7.0.24` via `mongodb-memory-server`) |
+| Socket.IO 3×3 Grid + Strict Prod CORS Probe | Inline Node verification against live HTTP server | Passed (`NEAR_GOT_ALERT: true`, `FAR_GOT_ALERT: false`, evil/prefix/localhost blocked in prod) |
+| Frontend Unit & Component Tests | `cd frontend && npm test` | **1/1 file, 4/4 tests passed** (`14.39s`, Vitest + RTL) |
+| Frontend Production Build | `cd frontend && npm run build` | Passed (`dist/` built in `13.18s`, zero chunk warnings) |
 
-Covered scenarios include: registration & duplicate email (`409`), privilege escalation blocked (`role: "admin"` forced to `"citizen"`), weak password rejection, invalid login (`401`), missing/expired JWT (`401 TOKEN_EXPIRED`), hazard CRUD & ownership enforcement (`403`), invalid coordinates (`400`), geospatial nearby query (`2dsphere`), self-vote block (`403`), duplicate vote prevention (`409`), auto-verification threshold, admin-only RBAC (`403`), invalid lifecycle transition blocking (`400`), rejection reason enforcement, timestamped audit history, notification creation, malformed ObjectId handling (`400`), spoofed PNG magic-byte rejection (`400`), NoSQL `$ne` login sanitization, priority scoring boundaries/edge cases, and React auth form validation.
+Covered scenarios include: registration & duplicate email (`409`), privilege escalation blocked (`role: "admin"` forced to `"citizen"`), weak password rejection, invalid login (`401`), missing/expired JWT (`401 TOKEN_EXPIRED`), hazard CRUD & ownership enforcement (`403`), invalid coordinates (`400`), geospatial nearby query (`2dsphere`), self-vote block (`403`), duplicate vote prevention (`409`), vote update/withdraw lifecycle & post-resolution vote lock (`409 VOTING_CLOSED`), auto-verification threshold, admin-only RBAC (`403`), invalid lifecycle transition blocking (`400`), rejection reason enforcement, exact `criticalActive` KPI aggregation (`>10` docs), timestamped audit history, notification creation & `read-all`, malformed ObjectId (`400`), malformed JSON (`400 INVALID_JSON`), spoofed PNG magic-byte rejection (`400`), valid PNG upload + `nosniff` serving + orphan cleanup on validation failure + disk cleanup on delete, NoSQL `$ne` login sanitization, priority scoring boundaries/edge cases, Socket.IO 3×3 proximity room isolation, strict production CORS, and React auth form validation.
 
 ---
 

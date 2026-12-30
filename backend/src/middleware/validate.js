@@ -1,6 +1,7 @@
 'use strict';
 
 const ApiError = require('../utils/ApiError');
+const { removeUploadedFile } = require('./upload');
 
 /**
  * Validates `req.body`, `req.query`, or `req.params` using a Zod schema.
@@ -11,6 +12,10 @@ function validate(schema, source = 'body') {
   return (req, _res, next) => {
     const result = schema.safeParse(req[source]);
     if (!result.success) {
+      if (req.uploadedImageUrl) {
+        removeUploadedFile(req.uploadedImageUrl);
+        req.uploadedImageUrl = null;
+      }
       const details = result.error.issues.map((issue) => ({
         field: issue.path.join('.') || source,
         message: issue.message

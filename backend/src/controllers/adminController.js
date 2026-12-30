@@ -21,6 +21,7 @@ const getDashboardStats = asyncHandler(async (_req, res) => {
     totalHazards,
     activeHazards,
     resolvedHazards,
+    criticalActive,
     totalUsers,
     byStatusRaw,
     byCategoryRaw,
@@ -32,6 +33,7 @@ const getDashboardStats = asyncHandler(async (_req, res) => {
     Hazard.countDocuments(),
     Hazard.countDocuments({ status: { $in: ACTIVE_STATUSES } }),
     Hazard.countDocuments({ status: 'resolved' }),
+    Hazard.countDocuments({ priorityBand: 'Critical', status: { $in: ACTIVE_STATUSES } }),
     User.countDocuments(),
     Hazard.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
     Hazard.aggregate([
@@ -89,7 +91,7 @@ const getDashboardStats = asyncHandler(async (_req, res) => {
       pendingVerification: (byStatus.reported || 0) + (byStatus.pending_verification || 0),
       disputedCount: byStatus.disputed || 0,
       rejectedCount: byStatus.rejected || 0,
-      criticalActive: topPriorityDocs.filter((d) => d.priorityBand === 'Critical').length,
+      criticalActive,
       resolutionRate: totalHazards > 0 ? Math.round((resolvedHazards / totalHazards) * 100) : 0,
       avgResolutionHours,
       totalUsers

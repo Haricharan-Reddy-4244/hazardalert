@@ -1,7 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import L from 'leaflet';
-import { MapContainer, Marker, Popup, TileLayer, useMapEvents } from 'react-leaflet';
+import { MapContainer, Marker, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { DEFAULT_CENTER, CATEGORY_LABEL_MAP, STATUS_LABEL_MAP } from '../../utils/constants';
 import { getPriorityStyle } from '../../utils/priority';
@@ -40,6 +40,22 @@ function LocationClickHandler({ onSelect }) {
   return null;
 }
 
+function MapViewportUpdater({ center }) {
+  const map = useMap();
+  useEffect(() => {
+    if (
+      center &&
+      typeof center.lat === 'number' &&
+      typeof center.lng === 'number' &&
+      Number.isFinite(center.lat) &&
+      Number.isFinite(center.lng)
+    ) {
+      map.setView([center.lat, center.lng], map.getZoom(), { animate: true });
+    }
+  }, [map, center?.lat, center?.lng]);
+  return null;
+}
+
 export function HazardMapView({
   hazards = [],
   center = DEFAULT_CENTER,
@@ -71,6 +87,7 @@ export function HazardMapView({
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
 
+        {pickerMode && <MapViewportUpdater center={center} />}
         {pickerMode && <LocationClickHandler onSelect={onPickLocation} />}
 
         {pickerMode && selectedPosition && (

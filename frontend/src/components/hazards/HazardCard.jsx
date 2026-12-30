@@ -48,22 +48,24 @@ export function HazardCard({ hazard }) {
           )}
         </div>
 
-        <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-3.5 text-xs text-slate-500 mt-4">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
-              <ThumbsUp className="h-3.5 w-3.5" />
-              {hazard.confirmCount || 0}
-            </span>
-            <span className="inline-flex items-center gap-1 font-medium text-amber-700">
-              <AlertTriangle className="h-3.5 w-3.5" />
-              {hazard.disputeCount || 0}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Clock className="h-3.5 w-3.5 text-slate-400" />
-              {formatRelativeDate(hazard.createdAt)}
-            </span>
+        <div className="mt-auto pt-4">
+          <div className="flex items-center justify-between border-t border-slate-100 pt-3.5 text-xs text-slate-500">
+            <div className="flex items-center gap-3">
+              <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+                <ThumbsUp className="h-3.5 w-3.5" />
+                {hazard.confirmCount || 0}
+              </span>
+              <span className="inline-flex items-center gap-1 font-medium text-amber-700">
+                <AlertTriangle className="h-3.5 w-3.5" />
+                {hazard.disputeCount || 0}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Clock className="h-3.5 w-3.5 text-slate-400" />
+                {formatRelativeDate(hazard.createdAt)}
+              </span>
+            </div>
+            <ArrowUpRight className="h-4 w-4 text-slate-400 transition group-hover:text-signal-500" />
           </div>
-          <ArrowUpRight className="h-4 w-4 text-slate-400 transition group-hover:text-signal-500" />
         </div>
       </div>
     </Link>
