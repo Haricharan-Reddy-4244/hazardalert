@@ -2,25 +2,25 @@ export const PRIORITY_STYLE = {
   Critical: {
     badge: 'bg-red-50 text-red-700 border-red-200',
     dot: 'bg-red-600',
-    hex: '#b91c1c',
+    hex: '#dc2626',
     bar: 'bg-red-600'
   },
   High: {
     badge: 'bg-orange-50 text-orange-700 border-orange-200',
-    dot: 'bg-orange-600',
-    hex: '#c2410c',
+    dot: 'bg-orange-500',
+    hex: '#ea580c',
     bar: 'bg-orange-500'
   },
   Medium: {
     badge: 'bg-amber-50 text-amber-800 border-amber-200',
-    dot: 'bg-amber-500',
-    hex: '#b45309',
-    bar: 'bg-amber-500'
+    dot: 'bg-amber-400',
+    hex: '#eab308',
+    bar: 'bg-amber-400'
   },
   Low: {
     badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     dot: 'bg-emerald-600',
-    hex: '#15803d',
+    hex: '#16a34a',
     bar: 'bg-emerald-600'
   }
 };

@@ -118,15 +118,17 @@ export function MapExplorerPage() {
           </button>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-slate-100 pt-3 text-xs font-medium text-slate-600">
-          <span>Priority legend:</span>
-          {PRIORITY_BANDS.map((band) => (
-            <span key={band} className="inline-flex items-center gap-1.5">
-              <span className={`h-2.5 w-2.5 rounded-full ${PRIORITY_STYLE[band].dot}`} />
-              {band}
-            </span>
-          ))}
-          <span className="ml-auto font-mono text-slate-500">{hazards.length} markers</span>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs font-medium text-slate-600">
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
+            <span className="text-slate-500">Priority:</span>
+            {PRIORITY_BANDS.map((band) => (
+              <span key={band} className="inline-flex items-center gap-1.5">
+                <span className={`h-2.5 w-2.5 rounded-full ${PRIORITY_STYLE[band].dot}`} />
+                {band}
+              </span>
+            ))}
+          </div>
+          <span className="font-mono text-slate-500">{hazards.length} markers</span>
         </div>
       </div>
 

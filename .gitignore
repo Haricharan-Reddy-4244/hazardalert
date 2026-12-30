@@ -18,6 +18,9 @@ coverage/
 backend/uploads/*
 !backend/uploads/.gitkeep
 
+# Local dev MongoDB data directory (used by npm run dev:db)
+backend/.local-mongo/
+
 # Logs & temporary files
 *.log
 logs/

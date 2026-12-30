@@ -188,7 +188,12 @@ cd backend
 npm install
 cp .env.example .env
 # Edit backend/.env with your MONGODB_URI and a long random JWT_SECRET
-npm run seed          # Seeds demo admin, citizens & 14 realistic Hyderabad hazards
+
+# Optional: if you don't have local mongod or Atlas yet, run a real local persistent MongoDB 7.0:
+npm run dev:db
+
+# In another terminal, seed demo accounts & 14 realistic Hyderabad hazards (idempotent):
+npm run seed
 npm run dev           # Starts API + Socket.IO on http://localhost:5000
 ```
 
@@ -244,18 +249,39 @@ npm run build
 | Backend ESLint | `cd backend && npm run lint` | Passed (`0` errors) |
 | Backend Unit + Real MongoDB Integration | `cd backend && npm test` | **3/3 files, 21/21 tests passed** (`9.67s`, MongoDB `7.0.24` via `mongodb-memory-server`) |
 | Socket.IO 3×3 Grid + Strict Prod CORS Probe | Inline Node verification against live HTTP server | Passed (`NEAR_GOT_ALERT: true`, `FAR_GOT_ALERT: false`, evil/prefix/localhost blocked in prod) |
-| Frontend Unit & Component Tests | `cd frontend && npm test` | **1/1 file, 4/4 tests passed** (`14.39s`, Vitest + RTL) |
-| Frontend Production Build | `cd frontend && npm run build` | Passed (`dist/` built in `13.18s`, zero chunk warnings) |
+| Frontend Unit & Component Tests | `cd frontend && npm test` | **2/2 files, 9/9 tests passed** (`10.24s`, Vitest + RTL) |
+| Frontend Production Build | `cd frontend && npm run build` | Passed (`dist/` built in `10.97s`, zero chunk warnings) |
+| Live Browser & Persistence Audit | Headless Edge CDP against live Vite + Express + persistent MongoDB `7.0.24` | **0 console errors, 0 page exceptions, 0 failed requests**; idempotent re-seed created `0` duplicates |
 
-Covered scenarios include: registration & duplicate email (`409`), privilege escalation blocked (`role: "admin"` forced to `"citizen"`), weak password rejection, invalid login (`401`), missing/expired JWT (`401 TOKEN_EXPIRED`), hazard CRUD & ownership enforcement (`403`), invalid coordinates (`400`), geospatial nearby query (`2dsphere`), self-vote block (`403`), duplicate vote prevention (`409`), vote update/withdraw lifecycle & post-resolution vote lock (`409 VOTING_CLOSED`), auto-verification threshold, admin-only RBAC (`403`), invalid lifecycle transition blocking (`400`), rejection reason enforcement, exact `criticalActive` KPI aggregation (`>10` docs), timestamped audit history, notification creation & `read-all`, malformed ObjectId (`400`), malformed JSON (`400 INVALID_JSON`), spoofed PNG magic-byte rejection (`400`), valid PNG upload + `nosniff` serving + orphan cleanup on validation failure + disk cleanup on delete, NoSQL `$ne` login sanitization, priority scoring boundaries/edge cases, Socket.IO 3×3 proximity room isolation, strict production CORS, and React auth form validation.
+Covered scenarios include: registration & duplicate email (`409`), privilege escalation blocked (`role: "admin"` forced to `"citizen"`), weak password rejection, invalid login (`401`), missing/expired JWT (`401 TOKEN_EXPIRED`), hazard CRUD & ownership enforcement (`403`), invalid coordinates (`400`), geospatial nearby query (`2dsphere`), self-vote block (`403`), duplicate vote prevention (`409`), vote update/withdraw lifecycle & post-resolution vote lock (`409 VOTING_CLOSED`), auto-verification threshold, admin-only RBAC (`403`), invalid lifecycle transition blocking (`400`), rejection reason enforcement, exact `criticalActive` KPI aggregation (`>10` docs), timestamped audit history, notification creation & `read-all`, malformed ObjectId (`400`), malformed JSON (`400 INVALID_JSON`), spoofed PNG magic-byte rejection (`400`), valid PNG upload + `nosniff` serving + orphan cleanup on validation failure + disk cleanup on delete, NoSQL `$ne` login sanitization, priority scoring boundaries/edge cases, Socket.IO 3×3 proximity room isolation, strict production CORS, React auth form validation, route guards (`ProtectedRoute`/`AdminRoute`), `HazardCard`, and live `LandingPage` stats.
+
+---
+
+## Screenshots (Real Captures From Running MERN v2.0 App)
+
+| Landing Page (Live MongoDB Snapshot) | Interactive Map (Priority Pins) |
+| --- | --- |
+| ![Landing Page](docs/screenshots/01-landing.png) | ![Interactive Map](docs/screenshots/02-map-explorer.png) |
+
+| Hazard Details & Score Breakdown | Citizen Dashboard |
+| --- | --- |
+| ![Hazard Details](docs/screenshots/03-hazard-details.png) | ![Citizen Dashboard](docs/screenshots/04-citizen-dashboard.png) |
+
+| Report Hazard Form (Map Picker) | Admin Dashboard (Charts & KPIs) |
+| --- | --- |
+| ![Report Hazard Form](docs/screenshots/05-report-form.png) | ![Admin Dashboard](docs/screenshots/06-admin-dashboard.png) |
+
+| Admin Priority Queue & Actions | Mobile Responsive Map (`390×844`) |
+| --- | --- |
+| ![Admin Queue](docs/screenshots/06b-admin-queue.png) | ![Mobile Map](docs/screenshots/07-mobile-map.png) |
 
 ---
 
 ## Deployment & Demonstration
 
 - Cloud deployment blueprint and checklist: [docs/deployment.md](docs/deployment.md) (`render.yaml` + `frontend/vercel.json`)
-- **Live URL**: _Not yet deployed — add verified Render/Vercel URLs after deployment._
-- **Screenshots**: _Pending fresh captures from the running MERN UI (`docs/screenshots/`)._
+- **Live Cloud URL**: _Not yet deployed — add verified Render/Vercel URLs after cloud deployment._
+- **Local Launcher**: Run `run.bat` on Windows to start persistent local MongoDB, Express + Socket.IO, and Vite in separate windows.
 
 ---
 

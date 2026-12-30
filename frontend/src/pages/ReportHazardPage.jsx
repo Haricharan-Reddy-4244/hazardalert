@@ -284,10 +284,13 @@ export function ReportHazardPage({ mode = 'create' }) {
                 >
                   {SEVERITY_OPTIONS.map((s) => (
                     <option key={s.value} value={s.value}>
-                      {s.label} — {s.hint}
+                      {s.label}
                     </option>
                   ))}
                 </select>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  {SEVERITY_OPTIONS.find((s) => s.value === form.severity)?.hint}
+                </p>
               </div>
             </div>
 
