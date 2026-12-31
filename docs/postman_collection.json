@@ -93,6 +93,13 @@
           }
         },
         {
+          "name": "Commute Corridor Route-Safety Check (A -> B)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/hazards/corridor-safety?startLat=17.437&startLng=78.41&endLat=17.437&endLng=78.51&corridorMeters=350"
+          }
+        },
+        {
           "name": "Create Hazard",
           "event": [
             {
@@ -153,6 +160,29 @@
           }
         },
         {
+          "name": "Get Post-Repair Checks",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/hazards/{{hazardId}}/repair-checks"
+          }
+        },
+        {
+          "name": "Submit Post-Repair Check (Resolved Hazards)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": "{{baseUrl}}/hazards/{{hazardId}}/repair-check",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"verdict\": \"confirmed_fixed\",\n  \"note\": \"Fresh asphalt looks solid after traffic.\"\n}"
+            }
+          }
+        },
+        {
           "name": "Delete Hazard (Owner/Admin)",
           "request": {
             "method": "DELETE",
@@ -171,6 +201,14 @@
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
             "url": "{{baseUrl}}/admin/dashboard"
+          }
+        },
+        {
+          "name": "0/1 Knapsack DP Crew Dispatch Plan",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/admin/dispatch-plan?crewUnits=5"
           }
         },
         {
@@ -194,6 +232,27 @@
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
             "url": "{{baseUrl}}/admin/users?page=1&limit=20"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Notifications",
+      "item": [
+        {
+          "name": "List My Notifications",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/notifications"
+          }
+        },
+        {
+          "name": "Mark All Notifications Read",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/notifications/read-all"
           }
         }
       ]

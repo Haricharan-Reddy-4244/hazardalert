@@ -79,3 +79,7 @@
   - `cd frontend && npm test && npm run build` → **2/2 files, 12/12 tests passed** (`21.76s`), production build passed (`14.22s`, zero chunk warnings).
 - **Final Outcome**: **34/34 total automated tests passing** and a real `500 → 413` error-handling bug fixed directly because of the Code0 review.
 - **Lessons Learned**: Treating AI gap lists as prompts for selective, high-impact tests can uncover real runtime bugs (like Express's `err.status` vs. `err.statusCode`) that happy-path checks miss.
+
+---
+
+> **Post-log engineering update (no extra Code0 sessions claimed):** The follow-up items noted above were subsequently completed in commits `ea3bed5` (rate-limiter unit tests + image-only `PATCH` + page modularization), `d9a4a1e` (0/1 Knapsack DP dispatch optimizer + corridor route-safety checker), and `407b465` (closed-loop post-repair citizen verification). Current verified totals are **33/33 backend tests + 16/16 frontend tests (49/49 passing)** — the `34/34` count in Activity 5 remains preserved accurately as the state when Activity 5 was executed.

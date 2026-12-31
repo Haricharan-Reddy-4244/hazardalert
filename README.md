@@ -111,7 +111,7 @@ hazardalert/
 │   │   ├── controllers/     # auth, hazard, vote, repairCheck, admin, notification
 │   │   ├── routes/          # authRoutes, hazardRoutes, adminRoutes, notificationRoutes
 │   │   ├── middleware/      # auth, role, validate, sanitize, upload, rateLimiter, errorHandler
-│   │   ├── services/        # priorityService, lifecycleService, socketService
+│   │   ├── services/        # priorityService, dispatchService, lifecycleService, socketService
 │   │   ├── validators/      # authValidator, hazardValidator, voteValidator
 │   │   ├── utils/           # ApiError, asyncHandler, constants, geo, vulnerableZones
 │   │   ├── seeds/           # seed.js (idempotent demo data), devDb.js (local persistent MongoDB)
@@ -127,7 +127,7 @@ hazardalert/
 │   │   ├── components/      # ui, layout, guards, hazards, admin, map, charts
 │   │   ├── context/         # AuthContext, SocketContext, ToastContext
 │   │   ├── hooks/           # useHazards, useDebounce
-│   │   ├── pages/           # Landing, Login, Register, MapExplorer, Dashboard, Report, Details, Admin
+│   │   ├── pages/           # Landing, Login, Register, MapExplorer, Dashboard, Report, Details, Admin, NotFound
 │   │   ├── routes/          # AppRoutes.jsx
 │   │   ├── styles/          # index.css (Tailwind)
 │   │   ├── utils/           # constants, formatters, priority styles
@@ -214,7 +214,10 @@ cp .env.example .env
 npm run dev           # Starts Vite dev server on http://localhost:5173
 ```
 
-### 3. Default Seeded Demo Accounts (Local/Dev Only)
+### 3. Quick One-Click Launch (Windows)
+After creating `.env` files and running `npm install` + `npm run seed`, you can run `run.bat` from the repo root to launch MongoDB, Express (`http://localhost:5000`), and Vite (`http://localhost:5173`) together.
+
+### 4. Default Seeded Demo Accounts (Local/Dev Only)
 Override these via `backend/.env` before seeding or deploying:
 - **Admin**: `admin@hazardalert.local` / `ChangeMe@Admin123` (or `SEED_ADMIN_*`)
 - **Citizen**: `citizen@hazardalert.local` / `ChangeMe@Citizen123` (or `SEED_CITIZEN_*`)
@@ -261,7 +264,7 @@ npm run build
 | Frontend Unit & Component Tests | `cd frontend && npm test` | **2/2 files, 16/16 tests passed** (Vitest + RTL) |
 | Frontend Production Build | `cd frontend && npm run build` | Passed (`dist/` built cleanly, zero chunk warnings) |
 | Live Feature & Browser Diagnostics | Headless Edge CDP on DP Dispatch (`crewUnits=5`), Corridor Check & Post-Repair Verification | **0 console errors, 0 page exceptions, 0 failed requests, 0px mobile overflow**; DP `342` vs `FIFO=216` (`+58%`) vs `Greedy=309`; live `still_broken ×2` auto-reopen + `Reopened ×1` badge verified |
-| GitHub Actions CI (`main` @ `d9a4a1e`) | Remote workflow run on Ubuntu (`Node 22`) | **Passed** ([CI run #52892057492](https://github.com/Haricharan-Reddy-4244/hazardalert/actions/runs/52892057492)) |
+| GitHub Actions CI (`main` @ `407b465`) | Remote workflow run on Ubuntu (`Node 22`) | **Passed** ([CI run #52895935024](https://github.com/Haricharan-Reddy-4244/hazardalert/actions/runs/52895935024)) |
 
 Covered scenarios include: registration & duplicate email (`409`), privilege escalation blocked (`role: "admin"` forced to `"citizen"`), weak password rejection, invalid login (`401`), missing/expired JWT (`401 TOKEN_EXPIRED`), deleted-user JWT invalidation (`401 USER_NOT_FOUND`), hazard CRUD & ownership enforcement (`403`), invalid/partial coordinates (`400`), geospatial nearby query (`2dsphere`), **0/1 Knapsack DP optimality vs. FIFO & Greedy baselines + capacity clamping**, **point-to-segment corridor safety math & `A–F` grading**, **closed-loop post-repair verification (`409 NOT_RESOLVED`, `409 DUPLICATE_REPAIR_CHECK`, `2+` `still_broken` auto-reopen to `pending_verification`, `resolutionRound` isolation, reporter+admin notifications, delete cleanup)**, self-vote block (`403`), duplicate & **concurrent** vote prevention (`[201, 409]`, 1 DB doc), vote update/withdraw lifecycle & post-resolution vote lock (`409 VOTING_CLOSED`), auto-verification threshold, admin-only RBAC (`403`), invalid lifecycle transition blocking (`400`), rejection reason bounds (`<5` and `>400` chars), exact `criticalActive` KPI aggregation (`>10` docs), pagination bounds (`0`, `1001`, `1.5`, out-of-range), CORS preflight headers, rate limiting (`429 RATE_LIMITED`, standard `RateLimit-*` headers, per-IP isolation), timestamped audit history, notification creation & `read-all`, malformed ObjectIds (`400`) across hazard/vote/notification routes, malformed JSON (`400 INVALID_JSON`), oversized JSON (`413 PAYLOAD_TOO_LARGE`), spoofed PNG magic-byte rejection (`400`), valid PNG upload + `nosniff` serving + orphan cleanup + **image-only `PATCH` replacement & `removeImage` disk cleanup** + empty `PATCH` rejection (`400`), NoSQL `$ne` login sanitization, priority scoring boundaries/edge cases, Socket.IO 3×3 proximity room isolation, strict production CORS, React auth form validation, route guards & loading state (`ProtectedRoute`/`AdminRoute`), `CitizenDashboardPage` Retry recovery, `ErrorBanner` retry, `HazardCard`, `PriorityBreakdownCard` missing/`not_covered` states, `PostRepairCheckCard` counts/reopened badge/submission, `DispatchPlannerCard` baseline comparison, and `LandingPage` live stats + offline fallback.
 
