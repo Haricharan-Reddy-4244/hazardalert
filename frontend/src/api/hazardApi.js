@@ -35,5 +35,9 @@ export const hazardApi = {
   getVotes: (id) => axiosClient.get(`/hazards/${id}/votes`).then((r) => r.data),
   submitVote: (id, body) => axiosClient.post(`/hazards/${id}/vote`, body).then((r) => r.data),
   updateVote: (id, body) => axiosClient.put(`/hazards/${id}/vote`, body).then((r) => r.data),
-  deleteVote: (id) => axiosClient.delete(`/hazards/${id}/vote`).then((r) => r.data)
+  deleteVote: (id) => axiosClient.delete(`/hazards/${id}/vote`).then((r) => r.data),
+
+  getRepairChecks: (id) => axiosClient.get(`/hazards/${id}/repair-checks`).then((r) => r.data),
+  submitRepairCheck: (id, body) =>
+    axiosClient.post(`/hazards/${id}/repair-check`, body).then((r) => r.data)
 };

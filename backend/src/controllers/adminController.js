@@ -132,6 +132,11 @@ const updateHazardStatus = asyncHandler(async (req, res) => {
 
   hazard.status = nextStatus;
   hazard.resolvedAt = nextStatus === 'resolved' ? new Date() : null;
+  if (nextStatus === 'resolved') {
+    hazard.resolutionRound = (hazard.resolutionRound || 0) + 1;
+    hazard.repairConfirmedCount = 0;
+    hazard.repairBrokenCount = 0;
+  }
   hazard.statusHistory.push({
     fromStatus,
     toStatus: nextStatus,

@@ -26,6 +26,7 @@ HazardAlert replaces ad-hoc reporting with a role-protected MERN workflow:
 5. **Real-Time Proximity Alerts** — Socket.IO 3×3 grid-zone rooms (`~1.1 km` cells) broadcast newly reported hazards to nearby connected clients.
 6. **0/1 Knapsack DP Crew Dispatch Optimizer** — Exact Dynamic Programming (`O(n × capacity)`) inside the Admin Console selects the optimal repair batch for a daily crew budget (`1–12` units) and proves its gain live against **FIFO** and **Greedy** baselines.
 7. **Commute Corridor Route-Safety Checker** — Citizens pick **A → B** on the Leaflet map; local equirectangular point-to-segment geometry detects active hazards within `350m` and grades the corridor **`A–F` (`0–100`)**.
+8. **Closed-Loop Post-Repair Citizen Verification** — Prevents "paper closures." After a hazard is marked `resolved`, citizens (including the original reporter) can verify it as `confirmed_fixed` or `still_broken` (`POST /api/hazards/:id/repair-check`, scoped per `resolutionRound`). If **`2+`** citizens report `still_broken` and outnumber `confirmed_fixed`, the backend automatically reopens the hazard to `pending_verification`, resumes age scoring, logs `statusHistory`, emits Socket.IO `hazard:updated`, and notifies the reporter + all admins.
 
 ---
 
@@ -43,6 +44,7 @@ HazardAlert replaces ad-hoc reporting with a role-protected MERN workflow:
 - Search, filter (category, severity, status, priority band), sort, and paginate community reports or personal **My Reports**
 - Edit and delete own eligible reports (ownership validated on backend)
 - Community confirm/dispute voting with vote change/withdraw and anti-manipulation rules
+- **Closed-loop post-repair verification** on resolved reports (`Confirm Fixed` / `Still Broken — Reopen`) with automatic reopening when `2+` citizens report `still_broken` outnumbering `confirmed_fixed`
 - In-app notifications when your report status changes
 
 ### Administrator Workflows
@@ -82,12 +84,12 @@ flowchart LR
 
   subgraph Server["Node.js + Express 5 Backend"]
     MW["Helmet • CORS • Rate Limit • Sanitizer\nJWT Auth • RBAC • Zod • Multer"]
-    CTRL["Controllers\nAuth • Hazard • Vote • Admin • Notification"]
-    SVC["Services\nPriority Engine • Lifecycle Machine • Socket 3x3"]
+    CTRL["Controllers\nAuth • Hazard • Vote • RepairCheck • Admin • Notification"]
+    SVC["Services\nPriority Engine • 0/1 Knapsack DP • Lifecycle & Reopen • Socket 3x3"]
   end
 
   subgraph DB["MongoDB"]
-    C[("users • hazards • votes • notifications")]
+    C[("users • hazards • votes • repairchecks • notifications")]
   end
 
   UI --> AX --> MW --> CTRL --> SVC --> C
@@ -105,8 +107,8 @@ hazardalert/
 ├── backend/
 │   ├── src/
 │   │   ├── config/          # env.js, db.js, cors.js, swagger.js
-│   │   ├── models/          # User.js, Hazard.js, Vote.js, Notification.js
-│   │   ├── controllers/     # auth, hazard, vote, admin, notification
+│   │   ├── models/          # User.js, Hazard.js, Vote.js, RepairCheck.js, Notification.js
+│   │   ├── controllers/     # auth, hazard, vote, repairCheck, admin, notification
 │   │   ├── routes/          # authRoutes, hazardRoutes, adminRoutes, notificationRoutes
 │   │   ├── middleware/      # auth, role, validate, sanitize, upload, rateLimiter, errorHandler
 │   │   ├── services/        # priorityService, lifecycleService, socketService
@@ -149,8 +151,9 @@ hazardalert/
 ## Database Schema Overview
 
 - **`users`**: `name`, `email` (unique lowercase index), `password` (bcrypt hash, `select: false`), `role` (`citizen` | `admin`), `phone`, `civicPoints`.
-- **`hazards`**: `title`, `description`, `category`, `severity`, `status`, GeoJSON `location` (`2dsphere` index, `[lng, lat]`), `address`, `imageUrl`, `reportedBy`, `confirmCount`, `disputeCount`, `priorityScore` (indexed both unfiltered `{ priorityScore: -1, createdAt: -1 }` and filtered `{ status: 1, priorityScore: -1, createdAt: -1 }`), `priorityBand`, `priorityBreakdown`, `statusHistory[]`, `resolvedAt`.
+- **`hazards`**: `title`, `description`, `category`, `severity`, `status`, GeoJSON `location` (`2dsphere` index, `[lng, lat]`), `address`, `imageUrl`, `reportedBy`, `confirmCount`, `disputeCount`, `priorityScore` (indexed both unfiltered `{ priorityScore: -1, createdAt: -1 }` and filtered `{ status: 1, priorityScore: -1, createdAt: -1 }`), `priorityBand`, `priorityBreakdown`, `statusHistory[]`, `resolvedAt`, `resolutionRound`, `repairConfirmedCount`, `repairBrokenCount`, `reopenCount`.
 - **`votes`**: `hazard`, `user`, `voteType` (`confirm` | `dispute`), `note`. **Unique compound index `{ hazard: 1, user: 1 }`** guarantees one vote per user per hazard even under concurrent requests.
+- **`repairchecks`**: `hazard`, `user`, `resolutionRound`, `verdict` (`confirmed_fixed` | `still_broken`), `note`. **Unique compound index `{ hazard: 1, user: 1, resolutionRound: 1 }`** prevents duplicate post-repair checks within the same repair cycle while isolating old round-1 votes from new round-2 fixes.
 - **`notifications`**: `user`, `hazard`, `type`, `message`, `isRead`. Compound index `{ user: 1, isRead: 1, createdAt: -1 }`.
 
 ---
@@ -176,6 +179,7 @@ Full formula, boundary rules, and worked examples: [docs/prioritization.md](docs
   - Auth: `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`
   - Hazards: `GET /api/hazards`, `GET /api/hazards/map`, `GET /api/hazards/nearby`, `GET /api/hazards/corridor-safety`, `GET /api/hazards/stats/public`, `GET /api/hazards/:id`, `POST /api/hazards`, `PATCH /api/hazards/:id`, `DELETE /api/hazards/:id`
   - Voting: `GET /api/hazards/:id/votes`, `POST /api/hazards/:id/vote`, `PUT /api/hazards/:id/vote`, `DELETE /api/hazards/:id/vote`
+  - Post-Repair Verification: `GET /api/hazards/:id/repair-checks`, `POST /api/hazards/:id/repair-check`
   - Admin (`role: admin`): `GET /api/admin/dashboard`, `GET /api/admin/dispatch-plan?crewUnits=5`, `PATCH /api/admin/hazards/:id/status`, `GET /api/admin/users`
   - Notifications: `GET /api/notifications`, `PATCH /api/notifications/:id/read`, `PATCH /api/notifications/read-all`
 
@@ -252,14 +256,14 @@ npm run build
 | Suite | Command | Result |
 | --- | --- | --- |
 | Backend ESLint | `cd backend && npm run lint` | Passed (`0` errors) |
-| Backend Unit + Real MongoDB Integration | `cd backend && npm test` | **5/5 files, 31/31 tests passed** (`api` 13, `priority` 7, `lifecycle` 5, `dispatch` 4, `rateLimiter` 2) |
+| Backend Unit + Real MongoDB Integration | `cd backend && npm test` | **5/5 files, 33/33 tests passed** (`api` 14, `priority` 7, `lifecycle` 6, `dispatch` 4, `rateLimiter` 2) |
 | Socket.IO 3×3 Grid + Strict Prod CORS Probe | Inline Node verification against live HTTP server | Passed (`NEAR_GOT_ALERT: true`, `FAR_GOT_ALERT: false`, evil/prefix/localhost blocked in prod) |
-| Frontend Unit & Component Tests | `cd frontend && npm test` | **2/2 files, 15/15 tests passed** (`27.54s`, Vitest + RTL) |
-| Frontend Production Build | `cd frontend && npm run build` | Passed (`dist/` built in `26.20s`, zero chunk warnings) |
-| Live Feature & Browser Diagnostics | Headless Edge CDP on DP Dispatch (`crewUnits=5`) & Corridor Check | **0 console errors, 0 page exceptions, 0 failed requests**; DP `optimal=342` vs `FIFO=216` (`+58%`) vs `Greedy=309` |
-| GitHub Actions CI (`main` @ `ea3bed5`) | Remote workflow run on Ubuntu (`Node 22`) | **Passed** ([CI run #52889498221](https://github.com/Haricharan-Reddy-4244/hazardalert/actions/runs/52889498221)) |
+| Frontend Unit & Component Tests | `cd frontend && npm test` | **2/2 files, 16/16 tests passed** (Vitest + RTL) |
+| Frontend Production Build | `cd frontend && npm run build` | Passed (`dist/` built cleanly, zero chunk warnings) |
+| Live Feature & Browser Diagnostics | Headless Edge CDP on DP Dispatch (`crewUnits=5`), Corridor Check & Post-Repair Verification | **0 console errors, 0 page exceptions, 0 failed requests, 0px mobile overflow**; DP `342` vs `FIFO=216` (`+58%`) vs `Greedy=309`; live `still_broken ×2` auto-reopen + `Reopened ×1` badge verified |
+| GitHub Actions CI (`main` @ `d9a4a1e`) | Remote workflow run on Ubuntu (`Node 22`) | **Passed** ([CI run #52892057492](https://github.com/Haricharan-Reddy-4244/hazardalert/actions/runs/52892057492)) |
 
-Covered scenarios include: registration & duplicate email (`409`), privilege escalation blocked (`role: "admin"` forced to `"citizen"`), weak password rejection, invalid login (`401`), missing/expired JWT (`401 TOKEN_EXPIRED`), deleted-user JWT invalidation (`401 USER_NOT_FOUND`), hazard CRUD & ownership enforcement (`403`), invalid/partial coordinates (`400`), geospatial nearby query (`2dsphere`), **0/1 Knapsack DP optimality vs. FIFO & Greedy baselines + capacity clamping**, **point-to-segment corridor safety math & `A–F` grading**, self-vote block (`403`), duplicate & **concurrent** vote prevention (`[201, 409]`, 1 DB doc), vote update/withdraw lifecycle & post-resolution vote lock (`409 VOTING_CLOSED`), auto-verification threshold, admin-only RBAC (`403`), invalid lifecycle transition blocking (`400`), rejection reason bounds (`<5` and `>400` chars), exact `criticalActive` KPI aggregation (`>10` docs), pagination bounds (`0`, `1001`, `1.5`, out-of-range), CORS preflight headers, rate limiting (`429 RATE_LIMITED`, standard `RateLimit-*` headers, per-IP isolation), timestamped audit history, notification creation & `read-all`, malformed ObjectIds (`400`) across hazard/vote/notification routes, malformed JSON (`400 INVALID_JSON`), oversized JSON (`413 PAYLOAD_TOO_LARGE`), spoofed PNG magic-byte rejection (`400`), valid PNG upload + `nosniff` serving + orphan cleanup + **image-only `PATCH` replacement & `removeImage` disk cleanup** + empty `PATCH` rejection (`400`), NoSQL `$ne` login sanitization, priority scoring boundaries/edge cases, Socket.IO 3×3 proximity room isolation, strict production CORS, React auth form validation, route guards & loading state (`ProtectedRoute`/`AdminRoute`), `CitizenDashboardPage` Retry recovery, `ErrorBanner` retry, `HazardCard`, `PriorityBreakdownCard` missing/`not_covered` states, `DispatchPlannerCard` baseline comparison, and `LandingPage` live stats + offline fallback.
+Covered scenarios include: registration & duplicate email (`409`), privilege escalation blocked (`role: "admin"` forced to `"citizen"`), weak password rejection, invalid login (`401`), missing/expired JWT (`401 TOKEN_EXPIRED`), deleted-user JWT invalidation (`401 USER_NOT_FOUND`), hazard CRUD & ownership enforcement (`403`), invalid/partial coordinates (`400`), geospatial nearby query (`2dsphere`), **0/1 Knapsack DP optimality vs. FIFO & Greedy baselines + capacity clamping**, **point-to-segment corridor safety math & `A–F` grading**, **closed-loop post-repair verification (`409 NOT_RESOLVED`, `409 DUPLICATE_REPAIR_CHECK`, `2+` `still_broken` auto-reopen to `pending_verification`, `resolutionRound` isolation, reporter+admin notifications, delete cleanup)**, self-vote block (`403`), duplicate & **concurrent** vote prevention (`[201, 409]`, 1 DB doc), vote update/withdraw lifecycle & post-resolution vote lock (`409 VOTING_CLOSED`), auto-verification threshold, admin-only RBAC (`403`), invalid lifecycle transition blocking (`400`), rejection reason bounds (`<5` and `>400` chars), exact `criticalActive` KPI aggregation (`>10` docs), pagination bounds (`0`, `1001`, `1.5`, out-of-range), CORS preflight headers, rate limiting (`429 RATE_LIMITED`, standard `RateLimit-*` headers, per-IP isolation), timestamped audit history, notification creation & `read-all`, malformed ObjectIds (`400`) across hazard/vote/notification routes, malformed JSON (`400 INVALID_JSON`), oversized JSON (`413 PAYLOAD_TOO_LARGE`), spoofed PNG magic-byte rejection (`400`), valid PNG upload + `nosniff` serving + orphan cleanup + **image-only `PATCH` replacement & `removeImage` disk cleanup** + empty `PATCH` rejection (`400`), NoSQL `$ne` login sanitization, priority scoring boundaries/edge cases, Socket.IO 3×3 proximity room isolation, strict production CORS, React auth form validation, route guards & loading state (`ProtectedRoute`/`AdminRoute`), `CitizenDashboardPage` Retry recovery, `ErrorBanner` retry, `HazardCard`, `PriorityBreakdownCard` missing/`not_covered` states, `PostRepairCheckCard` counts/reopened badge/submission, `DispatchPlannerCard` baseline comparison, and `LandingPage` live stats + offline fallback.
 
 ---
 
@@ -284,6 +288,10 @@ Covered scenarios include: registration & duplicate email (`409`), privilege esc
 | 0/1 Knapsack DP Dispatch Optimizer | Commute Corridor Route-Safety Checker |
 | --- | --- |
 | ![Dispatch Optimizer](docs/screenshots/08-dispatch-optimizer.png) | ![Corridor Route Safety](docs/screenshots/09-corridor-safety.png) |
+
+| Closed-Loop Post-Repair Citizen Verification |
+| --- |
+| ![Closed-Loop Post-Repair Verification](docs/screenshots/10-post-repair-check.png) |
 
 ---
 

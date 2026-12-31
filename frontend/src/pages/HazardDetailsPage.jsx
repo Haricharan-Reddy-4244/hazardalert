@@ -8,6 +8,7 @@ import { useToast } from '../context/ToastContext';
 import { HazardMapView } from '../components/map/HazardMapView';
 import { PriorityBreakdownCard } from '../components/hazards/PriorityBreakdownCard';
 import { VoteSection } from '../components/hazards/VoteSection';
+import { PostRepairCheckCard } from '../components/hazards/PostRepairCheckCard';
 import { StatusHistoryTimeline } from '../components/hazards/StatusHistoryTimeline';
 import { AdminStatusPanel } from '../components/hazards/AdminStatusPanel';
 import { PriorityBadge, SeverityBadge, StatusBadge } from '../components/ui/Badges';
@@ -28,11 +29,13 @@ export function HazardDetailsPage() {
 
   const [hazard, setHazard] = useState(null);
   const [votes, setVotes] = useState([]);
+  const [repairData, setRepairData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const [voteNote, setVoteNote] = useState('');
   const [voting, setVoting] = useState(false);
+  const [submittingRepair, setSubmittingRepair] = useState(false);
 
   const [adminNextStatus, setAdminNextStatus] = useState('');
   const [adminReason, setAdminReason] = useState('');
@@ -45,12 +48,14 @@ export function HazardDetailsPage() {
     setLoading(true);
     setError('');
     try {
-      const [hazardRes, votesRes] = await Promise.all([
+      const [hazardRes, votesRes, repairRes] = await Promise.all([
         hazardApi.getById(id),
-        hazardApi.getVotes(id)
+        hazardApi.getVotes(id),
+        hazardApi.getRepairChecks(id).catch(() => null)
       ]);
       setHazard(hazardRes.hazard);
       setVotes(votesRes.votes || []);
+      setRepairData(repairRes);
       setAdminNextStatus(hazardRes.hazard.allowedNextStatuses?.[0] || '');
     } catch (err) {
       setError(extractApiError(err, 'Failed to load hazard details.'));
@@ -87,6 +92,25 @@ export function HazardDetailsPage() {
       showToast(extractApiError(err, 'Could not submit vote.'), 'error');
     } finally {
       setVoting(false);
+    }
+  };
+
+  const handleRepairCheck = async (verdict, note) => {
+    if (!isAuthenticated) {
+      navigate('/login', { state: { from: `/hazards/${id}` } });
+      return false;
+    }
+    setSubmittingRepair(true);
+    try {
+      const res = await hazardApi.submitRepairCheck(id, { verdict, note });
+      showToast(res.message, res.reopened ? 'warning' : 'success');
+      await loadData();
+      return true;
+    } catch (err) {
+      showToast(extractApiError(err, 'Could not submit repair verification.'), 'error');
+      return false;
+    } finally {
+      setSubmittingRepair(false);
     }
   };
 
@@ -215,6 +239,16 @@ export function HazardDetailsPage() {
               Coordinates: {hazard.latitude?.toFixed(6)}, {hazard.longitude?.toFixed(6)}
             </p>
           </div>
+
+          {(hazard.status === 'resolved' || (hazard.reopenCount || 0) > 0) && (
+            <PostRepairCheckCard
+              hazardStatus={hazard.status}
+              repairData={repairData}
+              isAuthenticated={isAuthenticated}
+              submitting={submittingRepair}
+              onSubmit={handleRepairCheck}
+            />
+          )}
 
           <VoteSection
             hazard={hazard}

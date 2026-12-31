@@ -14,6 +14,11 @@ const TONE_MAP = {
     icon: AlertCircle,
     iconColor: 'text-red-600'
   },
+  warning: {
+    wrap: 'border-amber-200 bg-amber-50 text-amber-900',
+    icon: AlertCircle,
+    iconColor: 'text-amber-600'
+  },
   info: {
     wrap: 'border-slate-200 bg-white text-slate-900',
     icon: Info,

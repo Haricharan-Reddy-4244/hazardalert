@@ -31,6 +31,21 @@ const VERIFICATION_RULES = {
   DISPUTE_RATIO_THRESHOLD: 0.6
 };
 
+const REPAIR_CHECK_RULES = {
+  MIN_BROKEN_TO_REOPEN: 2,
+  MIN_FIXED_TO_VERIFY: 2
+};
+
+function evaluatePostRepairOutcome(confirmedCount, brokenCount) {
+  if (brokenCount >= REPAIR_CHECK_RULES.MIN_BROKEN_TO_REOPEN && brokenCount > confirmedCount) {
+    return 'reopen';
+  }
+  if (confirmedCount >= REPAIR_CHECK_RULES.MIN_FIXED_TO_VERIFY && confirmedCount >= brokenCount) {
+    return 'verified_fixed';
+  }
+  return 'awaiting_checks';
+}
+
 function canTransition(fromStatus, toStatus) {
   if (!fromStatus || !toStatus) return false;
   if (fromStatus === toStatus) return false;
@@ -80,7 +95,9 @@ function evaluateCommunityVerificationStatus(currentStatus, confirmCount, disput
 module.exports = {
   ALLOWED_TRANSITIONS,
   VERIFICATION_RULES,
+  REPAIR_CHECK_RULES,
   canTransition,
   getAllowedNextStatuses,
-  evaluateCommunityVerificationStatus
+  evaluateCommunityVerificationStatus,
+  evaluatePostRepairOutcome
 };

@@ -156,6 +156,26 @@ const hazardSchema = new mongoose.Schema(
     resolvedAt: {
       type: Date,
       default: null
+    },
+    resolutionRound: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
+    repairConfirmedCount: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
+    repairBrokenCount: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
+    reopenCount: {
+      type: Number,
+      default: 0,
+      min: 0
     }
   },
   {

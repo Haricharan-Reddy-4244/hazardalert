@@ -2,6 +2,7 @@
 
 const Hazard = require('../models/Hazard');
 const Vote = require('../models/Vote');
+const RepairCheck = require('../models/RepairCheck');
 const User = require('../models/User');
 const Notification = require('../models/Notification');
 const ApiError = require('../utils/ApiError');
@@ -353,6 +354,7 @@ const deleteHazard = asyncHandler(async (req, res) => {
 
   await Promise.all([
     Vote.deleteMany({ hazard: hazard._id }),
+    RepairCheck.deleteMany({ hazard: hazard._id }),
     Notification.deleteMany({ hazard: hazard._id }),
     hazard.deleteOne()
   ]);

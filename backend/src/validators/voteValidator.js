@@ -10,4 +10,11 @@ const voteSchema = z.object({
   note: z.string().trim().max(280, 'Note cannot exceed 280 characters').optional().default('')
 });
 
-module.exports = { voteSchema };
+const repairCheckSchema = z.object({
+  verdict: z.enum(['confirmed_fixed', 'still_broken'], {
+    errorMap: () => ({ message: 'verdict must be either "confirmed_fixed" or "still_broken"' })
+  }),
+  note: z.string().trim().max(280, 'Note cannot exceed 280 characters').optional().default('')
+});
+
+module.exports = { voteSchema, repairCheckSchema };

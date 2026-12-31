@@ -15,6 +15,7 @@ const { UPLOAD_DIR } = require('../src/middleware/upload');
 const User = require('../src/models/User');
 const Hazard = require('../src/models/Hazard');
 const Vote = require('../src/models/Vote');
+const RepairCheck = require('../src/models/RepairCheck');
 const Notification = require('../src/models/Notification');
 
 let mongoServer;
@@ -726,5 +727,121 @@ describe('HazardAlert REST API Integration Tests (Real MongoDB)', () => {
     expect(corRes.body.hazardCount).toBe(1);
     expect(corRes.body.hazards[0].title).toBe('On-corridor open manhole');
     expect(corRes.body.safetyScore).toBeLessThan(100);
+  });
+
+  it('supports closed-loop post-repair verification, auto-reopen, round isolation, and delete cleanup', async () => {
+    const { res: reporter } = await registerUser({ email: 'rc_reporter@example.com' });
+    const { res: neighbor } = await registerUser({ email: 'rc_neighbor@example.com' });
+    const { token: adminToken } = await createAdminAndToken();
+
+    // Create hazard (starts as reported)
+    const created = await request(app)
+      .post('/api/hazards')
+      .set('Authorization', `Bearer ${reporter.body.token}`)
+      .send(sampleHazardPayload({ title: 'Sinkhole repair verification test' }));
+    expect(created.status).toBe(201);
+    const hazardId = created.body.hazard.id;
+
+    // Cannot post-repair check before hazard is resolved
+    const earlyCheck = await request(app)
+      .post(`/api/hazards/${hazardId}/repair-check`)
+      .set('Authorization', `Bearer ${neighbor.body.token}`)
+      .send({ verdict: 'still_broken', note: 'Checking too early' });
+    expect(earlyCheck.status).toBe(409);
+    expect(earlyCheck.body.code).toBe('NOT_RESOLVED');
+
+    // Admin transitions reported -> verified -> resolved (resolutionRound becomes 1)
+    await request(app)
+      .patch(`/api/admin/hazards/${hazardId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'verified', reason: 'Confirmed by inspector' });
+    const resolvedRes = await request(app)
+      .patch(`/api/admin/hazards/${hazardId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'resolved', reason: 'Cold patch completed' });
+    expect(resolvedRes.status).toBe(200);
+    expect(resolvedRes.body.hazard.resolutionRound).toBe(1);
+
+    // Original reporter IS allowed to verify their own fix
+    const firstBroken = await request(app)
+      .post(`/api/hazards/${hazardId}/repair-check`)
+      .set('Authorization', `Bearer ${reporter.body.token}`)
+      .send({ verdict: 'still_broken', note: 'Edge still crumbling' });
+    expect(firstBroken.status).toBe(201);
+    expect(firstBroken.body.reopened).toBe(false);
+    expect(firstBroken.body.outcome).toBe('awaiting_checks');
+
+    // Duplicate check in the same round returns 409
+    const dupCheck = await request(app)
+      .post(`/api/hazards/${hazardId}/repair-check`)
+      .set('Authorization', `Bearer ${reporter.body.token}`)
+      .send({ verdict: 'confirmed_fixed' });
+    expect(dupCheck.status).toBe(409);
+    expect(dupCheck.body.code).toBe('DUPLICATE_REPAIR_CHECK');
+
+    // 2nd distinct citizen reports still_broken -> auto-reopens to pending_verification
+    const secondBroken = await request(app)
+      .post(`/api/hazards/${hazardId}/repair-check`)
+      .set('Authorization', `Bearer ${neighbor.body.token}`)
+      .send({ verdict: 'still_broken', note: 'Re-opened after first rain' });
+    expect(secondBroken.status).toBe(201);
+    expect(secondBroken.body.reopened).toBe(true);
+    expect(secondBroken.body.hazard.status).toBe('pending_verification');
+    expect(secondBroken.body.hazard.reopenCount).toBe(1);
+    expect(secondBroken.body.hazard.resolvedAt).toBeNull();
+    expect(secondBroken.body.hazard.priorityBreakdown.age.isTerminal).toBe(false);
+    expect(
+      secondBroken.body.hazard.statusHistory.some(
+        (h) => h.changedByName === 'Post-Repair Verification Engine'
+      )
+    ).toBe(true);
+
+    // Reporter AND admin received auto-reopen notifications
+    const reopenNotifs = await Notification.find({
+      hazard: hazardId,
+      message: /auto-reopened/i
+    });
+    expect(reopenNotifs.length).toBeGreaterThanOrEqual(2);
+
+    // GET /repair-checks preserves round 1 history after reopen
+    const checksAfterReopen = await request(app)
+      .get(`/api/hazards/${hazardId}/repair-checks`)
+      .set('Authorization', `Bearer ${reporter.body.token}`);
+    expect(checksAfterReopen.status).toBe(200);
+    expect(checksAfterReopen.body.summary.resolutionRound).toBe(1);
+    expect(checksAfterReopen.body.summary.brokenCount).toBe(2);
+    expect(checksAfterReopen.body.summary.reopenCount).toBe(1);
+    expect(checksAfterReopen.body.myCheck.verdict).toBe('still_broken');
+
+    // Admin re-resolves -> resolutionRound increments to 2 with clean counts
+    await request(app)
+      .patch(`/api/admin/hazards/${hazardId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'verified', reason: 'Crew dispatched again' });
+    const reResolved = await request(app)
+      .patch(`/api/admin/hazards/${hazardId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'resolved', reason: 'Full hot-mix resurfacing done' });
+    expect(reResolved.status).toBe(200);
+    expect(reResolved.body.hazard.resolutionRound).toBe(2);
+    expect(reResolved.body.hazard.repairBrokenCount).toBe(0);
+    expect(reResolved.body.hazard.repairConfirmedCount).toBe(0);
+
+    // Old round-1 checks do NOT reopen round 2; reporter can verify round 2 cleanly
+    const round2Confirm = await request(app)
+      .post(`/api/hazards/${hazardId}/repair-check`)
+      .set('Authorization', `Bearer ${reporter.body.token}`)
+      .send({ verdict: 'confirmed_fixed', note: 'Smooth asphalt now' });
+    expect(round2Confirm.status).toBe(201);
+    expect(round2Confirm.body.reopened).toBe(false);
+    expect(round2Confirm.body.hazard.status).toBe('resolved');
+
+    // Deleting the hazard removes all RepairCheck docs across rounds
+    expect(await RepairCheck.countDocuments({ hazard: hazardId })).toBe(3);
+    const delRes = await request(app)
+      .delete(`/api/hazards/${hazardId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(delRes.status).toBe(200);
+    expect(await RepairCheck.countDocuments({ hazard: hazardId })).toBe(0);
   });
 });

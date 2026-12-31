@@ -201,6 +201,41 @@ const openApiSpec = {
         responses: { 200: { description: 'Vote removed' } }
       }
     },
+    '/hazards/{id}/repair-checks': {
+      get: {
+        tags: ['Post-Repair Verification'],
+        summary: 'Get post-repair citizen verification checks and outcome for the current resolution round',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Repair check summary and list' }, 404: { description: 'Not found' } }
+      }
+    },
+    '/hazards/{id}/repair-check': {
+      post: {
+        tags: ['Post-Repair Verification'],
+        security: [{ bearerAuth: [] }],
+        summary: 'Verify a resolved hazard (confirmed_fixed or still_broken). Auto-reopens when 2+ still_broken outnumber confirmed_fixed.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['verdict'],
+                properties: {
+                  verdict: { type: 'string', enum: ['confirmed_fixed', 'still_broken'] },
+                  note: { type: 'string', maxLength: 280 }
+                }
+              }
+            }
+          }
+        },
+        responses: {
+          201: { description: 'Check recorded (may include reopened: true)' },
+          409: { description: 'Hazard not resolved or duplicate check for current round' }
+        }
+      }
+    },
     '/admin/dashboard': {
       get: {
         tags: ['Admin'],

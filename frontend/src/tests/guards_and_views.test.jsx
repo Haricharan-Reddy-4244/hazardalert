@@ -8,6 +8,7 @@ import { AuthProvider } from '../context/AuthContext';
 import { ProtectedRoute, AdminRoute } from '../components/guards/ProtectedRoute';
 import { HazardCard } from '../components/hazards/HazardCard';
 import { PriorityBreakdownCard } from '../components/hazards/PriorityBreakdownCard';
+import { PostRepairCheckCard } from '../components/hazards/PostRepairCheckCard';
 import { DispatchPlannerCard } from '../components/admin/DispatchPlannerCard';
 import { ErrorBanner } from '../components/ui/States';
 import { LandingPage } from '../pages/LandingPage';
@@ -313,5 +314,52 @@ describe('Route Guards & Dashboard Components', () => {
     expect(screen.getByText('+73')).toBeInTheDocument();
     expect(screen.getByText(/Uncovered manhole beside Gandhi Hospital/i)).toBeInTheDocument();
     expect(screen.getByText(/heuristic transparency/i)).toBeInTheDocument();
+  });
+
+  it('renders PostRepairCheckCard counts, reopened badge, and submits verdict with note', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(true);
+
+    render(
+      <PostRepairCheckCard
+        hazardStatus="resolved"
+        isAuthenticated
+        submitting={false}
+        onSubmit={onSubmit}
+        repairData={{
+          summary: {
+            resolutionRound: 2,
+            confirmedCount: 1,
+            brokenCount: 2,
+            reopenCount: 1,
+            outcome: 'reopen',
+            rules: { MIN_BROKEN_TO_REOPEN: 2, MIN_FIXED_TO_VERIFY: 2 }
+          },
+          myCheck: null,
+          checks: [
+            {
+              id: 'rc1',
+              verdict: 'still_broken',
+              note: 'Patch cracked again after rain',
+              resolutionRound: 2,
+              checkerName: 'Asha Rao',
+              createdAt: new Date().toISOString()
+            }
+          ]
+        }}
+      />
+    );
+
+    expect(screen.getByText(/Round #2 citizen audit/i)).toBeInTheDocument();
+    expect(screen.getByText('Reopened ×1')).toBeInTheDocument();
+    expect(screen.getByText('Auto-Reopened')).toBeInTheDocument();
+    expect(screen.getByText('Confirmed Fixed: 1')).toBeInTheDocument();
+    expect(screen.getByText('Still Broken: 2')).toBeInTheDocument();
+    expect(screen.getByText(/Patch cracked again after rain/i)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/optional field note/i), 'Grate is loose again');
+    await user.click(screen.getByRole('button', { name: /still broken — reopen/i }));
+
+    expect(onSubmit).toHaveBeenCalledWith('still_broken', 'Grate is loose again');
   });
 });

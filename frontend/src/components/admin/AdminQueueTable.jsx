@@ -74,6 +74,11 @@ export function AdminQueueTable({
                       {CATEGORY_LABEL_MAP[h.category] || h.category}
                       {h.address ? ` · ${h.address}` : ''}
                     </p>
+                    {h.reopenCount > 0 && (
+                      <span className="mt-1 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                        Reopened ×{h.reopenCount}
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <PriorityBadge band={h.priorityBand} score={h.priorityScore} />

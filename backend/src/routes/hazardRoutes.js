@@ -18,6 +18,10 @@ const {
   deleteVote,
   getHazardVotes
 } = require('../controllers/voteController');
+const {
+  getRepairChecks,
+  submitRepairCheck
+} = require('../controllers/repairCheckController');
 const { protect, optionalAuth } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
 const { handleHazardImageUpload } = require('../middleware/upload');
@@ -30,7 +34,7 @@ const {
   corridorQuerySchema,
   idParamSchema
 } = require('../validators/hazardValidator');
-const { voteSchema } = require('../validators/voteValidator');
+const { voteSchema, repairCheckSchema } = require('../validators/voteValidator');
 
 const router = express.Router();
 
@@ -78,5 +82,20 @@ router.put(
   updateVote
 );
 router.delete('/:id/vote', protect, validate(idParamSchema, 'params'), deleteVote);
+
+// Closed-loop post-repair citizen verification (scoped per resolutionRound)
+router.get(
+  '/:id/repair-checks',
+  optionalAuth,
+  validate(idParamSchema, 'params'),
+  getRepairChecks
+);
+router.post(
+  '/:id/repair-check',
+  protect,
+  validate(idParamSchema, 'params'),
+  validate(repairCheckSchema),
+  submitRepairCheck
+);
 
 module.exports = router;

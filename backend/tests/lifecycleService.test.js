@@ -2,7 +2,8 @@
 
 const {
   canTransition,
-  evaluateCommunityVerificationStatus
+  evaluateCommunityVerificationStatus,
+  evaluatePostRepairOutcome
 } = require('../src/services/lifecycleService');
 const { detectImageType } = require('../src/middleware/upload');
 const { haversineKm, getSurroundingGridRooms } = require('../src/utils/geo');
@@ -35,6 +36,19 @@ describe('Hazard Lifecycle State Machine (unit)', () => {
     expect(evaluateCommunityVerificationStatus('in_progress', 0, 10)).toBe(null);
     expect(evaluateCommunityVerificationStatus('resolved', 0, 10)).toBe(null);
     expect(evaluateCommunityVerificationStatus('rejected', 10, 0)).toBe(null);
+  });
+
+  it('evaluates closed-loop post-repair verification outcomes accurately', () => {
+    expect(evaluatePostRepairOutcome(0, 0)).toBe('awaiting_checks');
+    expect(evaluatePostRepairOutcome(1, 0)).toBe('awaiting_checks');
+    expect(evaluatePostRepairOutcome(0, 1)).toBe('awaiting_checks');
+    // Ties never trigger auto-reopen; 2+ confirmations verify the fix
+    expect(evaluatePostRepairOutcome(2, 2)).toBe('verified_fixed');
+    expect(evaluatePostRepairOutcome(2, 0)).toBe('verified_fixed');
+    expect(evaluatePostRepairOutcome(3, 1)).toBe('verified_fixed');
+    // 2+ still_broken outnumbering confirmed_fixed triggers auto-reopen
+    expect(evaluatePostRepairOutcome(0, 2)).toBe('reopen');
+    expect(evaluatePostRepairOutcome(1, 2)).toBe('reopen');
   });
 });
 
