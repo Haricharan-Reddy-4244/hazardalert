@@ -109,7 +109,7 @@ hazardalert/
 │   │   ├── services/        # priorityService, lifecycleService, socketService
 │   │   ├── validators/      # authValidator, hazardValidator, voteValidator
 │   │   ├── utils/           # ApiError, asyncHandler, constants, geo, vulnerableZones
-│   │   ├── seeds/           # seed.js (idempotent demo accounts & Hyderabad hazards)
+│   │   ├── seeds/           # seed.js (idempotent demo data), devDb.js (local persistent MongoDB)
 │   │   ├── app.js           # Express app exported for Supertest
 │   │   └── server.js        # HTTP server + MongoDB connect + Socket.IO + graceful shutdown
 │   ├── tests/               # Unit + Supertest/MongoDB integration suites
@@ -119,7 +119,7 @@ hazardalert/
 ├── frontend/
 │   ├── src/
 │   │   ├── api/             # axiosClient + resource API clients
-│   │   ├── components/      # ui, layout, guards, hazards, map, charts
+│   │   ├── components/      # ui, layout, guards, hazards, admin, map, charts
 │   │   ├── context/         # AuthContext, SocketContext, ToastContext
 │   │   ├── hooks/           # useHazards, useDebounce
 │   │   ├── pages/           # Landing, Login, Register, MapExplorer, Dashboard, Report, Details, Admin
@@ -146,7 +146,7 @@ hazardalert/
 ## Database Schema Overview
 
 - **`users`**: `name`, `email` (unique lowercase index), `password` (bcrypt hash, `select: false`), `role` (`citizen` | `admin`), `phone`, `civicPoints`.
-- **`hazards`**: `title`, `description`, `category`, `severity`, `status`, GeoJSON `location` (`2dsphere` index, `[lng, lat]`), `address`, `imageUrl`, `reportedBy`, `confirmCount`, `disputeCount`, `priorityScore` (indexed descending), `priorityBand`, `priorityBreakdown`, `statusHistory[]`, `resolvedAt`.
+- **`hazards`**: `title`, `description`, `category`, `severity`, `status`, GeoJSON `location` (`2dsphere` index, `[lng, lat]`), `address`, `imageUrl`, `reportedBy`, `confirmCount`, `disputeCount`, `priorityScore` (indexed both unfiltered `{ priorityScore: -1, createdAt: -1 }` and filtered `{ status: 1, priorityScore: -1, createdAt: -1 }`), `priorityBand`, `priorityBreakdown`, `statusHistory[]`, `resolvedAt`.
 - **`votes`**: `hazard`, `user`, `voteType` (`confirm` | `dispute`), `note`. **Unique compound index `{ hazard: 1, user: 1 }`** guarantees one vote per user per hazard even under concurrent requests.
 - **`notifications`**: `user`, `hazard`, `type`, `message`, `isRead`. Compound index `{ user: 1, isRead: 1, createdAt: -1 }`.
 
@@ -254,7 +254,7 @@ npm run build
 | Frontend Unit & Component Tests | `cd frontend && npm test` | **2/2 files, 14/14 tests passed** (`50.14s`, Vitest + RTL) |
 | Frontend Production Build | `cd frontend && npm run build` | Passed (`dist/` built in `29.50s`, zero chunk warnings) |
 | Live Browser & Persistence Audit | Headless Edge CDP against live Vite + Express + persistent MongoDB `7.0.24` | **0 console errors, 0 page exceptions, 0 failed requests**; idempotent re-seed created `0` duplicates |
-| GitHub Actions CI (`main` @ `87c73c3`) | Remote workflow run on Ubuntu (`Node 22`) | **Passed** ([CI run #52816663310](https://github.com/Haricharan-Reddy-4244/hazardalert/actions/runs/52816663310)) |
+| GitHub Actions CI (`main` @ `ea3bed5`) | Remote workflow run on Ubuntu (`Node 22`) | **Passed** ([CI run #52889498221](https://github.com/Haricharan-Reddy-4244/hazardalert/actions/runs/52889498221)) |
 
 Covered scenarios include: registration & duplicate email (`409`), privilege escalation blocked (`role: "admin"` forced to `"citizen"`), weak password rejection, invalid login (`401`), missing/expired JWT (`401 TOKEN_EXPIRED`), deleted-user JWT invalidation (`401 USER_NOT_FOUND`), hazard CRUD & ownership enforcement (`403`), invalid/partial coordinates (`400`), geospatial nearby query (`2dsphere`), self-vote block (`403`), duplicate & **concurrent** vote prevention (`[201, 409]`, 1 DB doc), vote update/withdraw lifecycle & post-resolution vote lock (`409 VOTING_CLOSED`), auto-verification threshold, admin-only RBAC (`403`), invalid lifecycle transition blocking (`400`), rejection reason bounds (`<5` and `>400` chars), exact `criticalActive` KPI aggregation (`>10` docs), pagination bounds (`0`, `1001`, `1.5`, out-of-range), CORS preflight headers, rate limiting (`429 RATE_LIMITED`, standard `RateLimit-*` headers, per-IP isolation), timestamped audit history, notification creation & `read-all`, malformed ObjectIds (`400`) across hazard/vote/notification routes, malformed JSON (`400 INVALID_JSON`), oversized JSON (`413 PAYLOAD_TOO_LARGE`), spoofed PNG magic-byte rejection (`400`), valid PNG upload + `nosniff` serving + orphan cleanup + **image-only `PATCH` replacement & `removeImage` disk cleanup** + empty `PATCH` rejection (`400`), NoSQL `$ne` login sanitization, priority scoring boundaries/edge cases, Socket.IO 3×3 proximity room isolation, strict production CORS, React auth form validation, route guards & loading state (`ProtectedRoute`/`AdminRoute`), `CitizenDashboardPage` Retry recovery, `ErrorBanner` retry, `HazardCard`, `PriorityBreakdownCard` missing/`not_covered` states, and `LandingPage` live stats + offline fallback.
 

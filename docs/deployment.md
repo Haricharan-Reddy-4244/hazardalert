@@ -15,7 +15,7 @@
    ```
 
 ## 2. Backend — Render (Free Web Service)
-1. Push your `main` branch (after merging `feat/mern-migration`) to GitHub.
+1. Push your `main` branch to GitHub (already merged from `feat/mern-migration`).
 2. In Render, create **New → Web Service** (or import `render.yaml`).
    - **Root Directory**: `backend`
    - **Build Command**: `npm install`
