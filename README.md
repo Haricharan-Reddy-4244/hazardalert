@@ -1,8 +1,10 @@
 # HazardAlert — Smart Road Hazard Prioritization System (MERN)
 
+[![CI — HazardAlert Tests & Build](https://github.com/Haricharan-Reddy-4244/hazardalert/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Haricharan-Reddy-4244/hazardalert/actions/workflows/ci.yml)
+
 **HazardAlert** is a full-stack civic road-safety web application built on the **MERN stack** (MongoDB, Express.js, React.js, Node.js). Citizens can report road hazards with map coordinates and supporting photos, verify each other's reports without duplicate voting, and help administrators prioritize repairs using a transparent, explainable `0–100` scoring engine.
 
-> **Branch note**: The legacy MySQL + Vanilla JS implementation is preserved on `backup/legacy-mysql`. This v2.0 MERN migration lives on `feat/mern-migration`.
+> **Branch note**: This v2.0 MERN implementation is live on `main` (and mirrored on `feat/mern-migration`). The legacy MySQL + Vanilla JS implementation is preserved on `backup/legacy-mysql` for comparison.
 
 ---
 
@@ -252,6 +254,7 @@ npm run build
 | Frontend Unit & Component Tests | `cd frontend && npm test` | **2/2 files, 12/12 tests passed** (`21.76s`, Vitest + RTL) |
 | Frontend Production Build | `cd frontend && npm run build` | Passed (`dist/` built in `14.22s`, zero chunk warnings) |
 | Live Browser & Persistence Audit | Headless Edge CDP against live Vite + Express + persistent MongoDB `7.0.24` | **0 console errors, 0 page exceptions, 0 failed requests**; idempotent re-seed created `0` duplicates |
+| GitHub Actions CI (`main` @ `87c73c3`) | Remote workflow run on Ubuntu (`Node 22`) | **Passed** ([CI run #52816663310](https://github.com/Haricharan-Reddy-4244/hazardalert/actions/runs/52816663310)) |
 
 Covered scenarios include: registration & duplicate email (`409`), privilege escalation blocked (`role: "admin"` forced to `"citizen"`), weak password rejection, invalid login (`401`), missing/expired JWT (`401 TOKEN_EXPIRED`), deleted-user JWT invalidation (`401 USER_NOT_FOUND`), hazard CRUD & ownership enforcement (`403`), invalid/partial coordinates (`400`), geospatial nearby query (`2dsphere`), self-vote block (`403`), duplicate & **concurrent** vote prevention (`[201, 409]`, 1 DB doc), vote update/withdraw lifecycle & post-resolution vote lock (`409 VOTING_CLOSED`), auto-verification threshold, admin-only RBAC (`403`), invalid lifecycle transition blocking (`400`), rejection reason enforcement, exact `criticalActive` KPI aggregation (`>10` docs), pagination bounds (`0`, `1001`, `1.5`, out-of-range), CORS preflight headers, timestamped audit history, notification creation & `read-all`, malformed ObjectId (`400`), malformed JSON (`400 INVALID_JSON`), oversized JSON (`413 PAYLOAD_TOO_LARGE`), spoofed PNG magic-byte rejection (`400`), valid PNG upload + `nosniff` serving + orphan cleanup on validation failure + disk cleanup on delete, NoSQL `$ne` login sanitization, priority scoring boundaries/edge cases, Socket.IO 3×3 proximity room isolation, strict production CORS, React auth form validation, route guards & loading state (`ProtectedRoute`/`AdminRoute`), `ErrorBanner` retry, `HazardCard`, and `LandingPage` live stats + offline fallback.
 
