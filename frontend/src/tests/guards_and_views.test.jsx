@@ -7,8 +7,10 @@ import { ToastProvider } from '../context/ToastContext';
 import { AuthProvider } from '../context/AuthContext';
 import { ProtectedRoute, AdminRoute } from '../components/guards/ProtectedRoute';
 import { HazardCard } from '../components/hazards/HazardCard';
+import { PriorityBreakdownCard } from '../components/hazards/PriorityBreakdownCard';
 import { ErrorBanner } from '../components/ui/States';
 import { LandingPage } from '../pages/LandingPage';
+import { CitizenDashboardPage } from '../pages/CitizenDashboardPage';
 import { authApi } from '../api/authApi';
 import { hazardApi } from '../api/hazardApi';
 import { TOKEN_STORAGE_KEY } from '../api/axiosClient';
@@ -23,7 +25,8 @@ vi.mock('../api/authApi', () => ({
 
 vi.mock('../api/hazardApi', () => ({
   hazardApi: {
-    publicStats: vi.fn()
+    publicStats: vi.fn(),
+    list: vi.fn()
   }
 }));
 
@@ -200,5 +203,61 @@ describe('Route Guards & Dashboard Components', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Network request failed');
     await user.click(screen.getByRole('button', { name: /retry/i }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('recovers CitizenDashboardPage when Retry succeeds after initial API failure', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(TOKEN_STORAGE_KEY, 'valid-citizen-token');
+    authApi.me.mockResolvedValue({
+      user: { id: 'c1', name: 'Asha Rao', email: 'asha@test.com', role: 'citizen', civicPoints: 20 },
+      stats: { reportsCount: 1, resolvedCount: 0, votesGiven: 1 }
+    });
+    hazardApi.list
+      .mockRejectedValueOnce(new Error('Temporary backend error'))
+      .mockResolvedValueOnce({
+        hazards: [
+          {
+            id: '507f1f77bcf86cd799439012',
+            title: 'Recovered pothole report',
+            description: 'Appears after user clicks Retry button.',
+            category: 'pothole',
+            severity: 'high',
+            status: 'reported',
+            priorityBand: 'High',
+            priorityScore: 62,
+            confirmCount: 1,
+            disputeCount: 0,
+            createdAt: new Date().toISOString()
+          }
+        ],
+        pagination: { page: 1, limit: 9, total: 1, totalPages: 1, hasNextPage: false, hasPrevPage: false }
+      });
+
+    renderApp(<CitizenDashboardPage />, '/dashboard');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/temporary backend error/i);
+    await user.click(screen.getByRole('button', { name: /retry/i }));
+    expect(await screen.findByText('Recovered pothole report')).toBeInTheDocument();
+  });
+
+  it('handles missing breakdown and not_covered vulnerability gracefully', () => {
+    const { container } = render(
+      <PriorityBreakdownCard score={8} band="Low" breakdown={null} />
+    );
+    expect(container.firstChild).toBeNull();
+
+    render(
+      <PriorityBreakdownCard
+        score={8}
+        band="Low"
+        breakdown={{
+          severity: { points: 8, max: 40, value: 'low' },
+          verification: { points: 0, max: 25, confirmVotes: 0, disputeVotes: 0 },
+          age: { points: 0, max: 20, ageDays: 0, isTerminal: false },
+          vulnerability: { points: 0, max: 15, status: 'not_covered', place: null }
+        }}
+      />
+    );
+    expect(screen.getByText(/outside curated hyderabad reference zone/i)).toBeInTheDocument();
   });
 });

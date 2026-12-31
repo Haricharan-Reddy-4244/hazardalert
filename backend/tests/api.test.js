@@ -599,4 +599,93 @@ describe('HazardAlert REST API Integration Tests (Real MongoDB)', () => {
     expect(staleTokenRes.status).toBe(401);
     expect(staleTokenRes.body.code).toBe('USER_NOT_FOUND');
   });
+
+  it('supports image-only PATCH replacement, removeImage cleanup, and rejects empty PATCH', async () => {
+    const { res: owner } = await registerUser({ email: 'imgpatch@example.com' });
+    const png1 = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde
+    ]);
+
+    const created = await request(app)
+      .post('/api/hazards')
+      .set('Authorization', `Bearer ${owner.body.token}`)
+      .field('title', 'Initial image hazard report')
+      .field('description', 'Testing image-only PATCH replacement and removal flow')
+      .field('category', 'pothole')
+      .field('severity', 'medium')
+      .field('latitude', '17.4375')
+      .field('longitude', '78.4483')
+      .attach('image', png1, { filename: 'first.png', contentType: 'image/png' });
+    expect(created.status).toBe(201);
+    const { id, imageUrl: firstUrl } = created.body.hazard;
+    const firstPath = path.join(UPLOAD_DIR, path.basename(firstUrl));
+    expect(fs.existsSync(firstPath)).toBe(true);
+
+    // Empty PATCH without file or fields returns 400
+    const emptyPatch = await request(app)
+      .patch(`/api/hazards/${id}`)
+      .set('Authorization', `Bearer ${owner.body.token}`)
+      .send({});
+    expect(emptyPatch.status).toBe(400);
+
+    // Image-only PATCH replaces image and removes old file
+    const replaced = await request(app)
+      .patch(`/api/hazards/${id}`)
+      .set('Authorization', `Bearer ${owner.body.token}`)
+      .attach('image', png1, { filename: 'second.png', contentType: 'image/png' });
+    expect(replaced.status).toBe(200);
+    const secondUrl = replaced.body.hazard.imageUrl;
+    expect(secondUrl).not.toBe(firstUrl);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(fs.existsSync(firstPath)).toBe(false);
+    const secondPath = path.join(UPLOAD_DIR, path.basename(secondUrl));
+    expect(fs.existsSync(secondPath)).toBe(true);
+
+    // removeImage=true clears imageUrl and deletes file
+    const removed = await request(app)
+      .patch(`/api/hazards/${id}`)
+      .set('Authorization', `Bearer ${owner.body.token}`)
+      .send({ removeImage: true });
+    expect(removed.status).toBe(200);
+    expect(removed.body.hazard.imageUrl).toBeNull();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(fs.existsSync(secondPath)).toBe(false);
+  });
+
+  it('validates rejection reason bounds and invalid ObjectIds on vote/notification routes', async () => {
+    const { res: citizen } = await registerUser({ email: 'notifedge@example.com' });
+    const { token: adminToken } = await createAdminAndToken();
+
+    const created = await request(app)
+      .post('/api/hazards')
+      .set('Authorization', `Bearer ${citizen.body.token}`)
+      .send(sampleHazardPayload());
+    const hazardId = created.body.hazard.id;
+
+    const tooShort = await request(app)
+      .patch(`/api/admin/hazards/${hazardId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'rejected', reason: 'bad' });
+    expect(tooShort.status).toBe(400);
+
+    const tooLong = await request(app)
+      .patch(`/api/admin/hazards/${hazardId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'rejected', reason: 'r'.repeat(401) });
+    expect(tooLong.status).toBe(400);
+
+    const badVoteId = await request(app)
+      .post('/api/hazards/not-an-id/vote')
+      .set('Authorization', `Bearer ${citizen.body.token}`)
+      .send({ voteType: 'confirm' });
+    expect(badVoteId.status).toBe(400);
+
+    const badNotifId = await request(app)
+      .patch('/api/notifications/not-an-id/read')
+      .set('Authorization', `Bearer ${citizen.body.token}`);
+    expect(badNotifId.status).toBe(400);
+  });
 });

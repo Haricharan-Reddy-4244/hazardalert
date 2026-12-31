@@ -263,6 +263,10 @@ const createHazard = asyncHandler(async (req, res) => {
  * Owner (while report is still editable) or admin can update report details.
  */
 const updateHazard = asyncHandler(async (req, res) => {
+  if ((!req.body || Object.keys(req.body).length === 0) && !req.uploadedImageUrl) {
+    throw new ApiError(400, 'Provide at least one field or image to update.', null, 'VALIDATION_ERROR');
+  }
+
   const hazard = await Hazard.findById(req.params.id);
   if (!hazard) {
     if (req.uploadedImageUrl) removeUploadedFile(req.uploadedImageUrl);

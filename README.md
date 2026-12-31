@@ -249,14 +249,14 @@ npm run build
 | Suite | Command | Result |
 | --- | --- | --- |
 | Backend ESLint | `cd backend && npm run lint` | Passed (`0` errors) |
-| Backend Unit + Real MongoDB Integration | `cd backend && npm test` | **3/3 files, 22/22 tests passed** (`20.21s`, MongoDB `7.0.24` via `mongodb-memory-server`) |
+| Backend Unit + Real MongoDB Integration | `cd backend && npm test` | **4/4 files, 26/26 tests passed** (`42.24s`, MongoDB `7.0.24` via `mongodb-memory-server`) |
 | Socket.IO 3×3 Grid + Strict Prod CORS Probe | Inline Node verification against live HTTP server | Passed (`NEAR_GOT_ALERT: true`, `FAR_GOT_ALERT: false`, evil/prefix/localhost blocked in prod) |
-| Frontend Unit & Component Tests | `cd frontend && npm test` | **2/2 files, 12/12 tests passed** (`21.76s`, Vitest + RTL) |
-| Frontend Production Build | `cd frontend && npm run build` | Passed (`dist/` built in `14.22s`, zero chunk warnings) |
+| Frontend Unit & Component Tests | `cd frontend && npm test` | **2/2 files, 14/14 tests passed** (`50.14s`, Vitest + RTL) |
+| Frontend Production Build | `cd frontend && npm run build` | Passed (`dist/` built in `29.50s`, zero chunk warnings) |
 | Live Browser & Persistence Audit | Headless Edge CDP against live Vite + Express + persistent MongoDB `7.0.24` | **0 console errors, 0 page exceptions, 0 failed requests**; idempotent re-seed created `0` duplicates |
 | GitHub Actions CI (`main` @ `87c73c3`) | Remote workflow run on Ubuntu (`Node 22`) | **Passed** ([CI run #52816663310](https://github.com/Haricharan-Reddy-4244/hazardalert/actions/runs/52816663310)) |
 
-Covered scenarios include: registration & duplicate email (`409`), privilege escalation blocked (`role: "admin"` forced to `"citizen"`), weak password rejection, invalid login (`401`), missing/expired JWT (`401 TOKEN_EXPIRED`), deleted-user JWT invalidation (`401 USER_NOT_FOUND`), hazard CRUD & ownership enforcement (`403`), invalid/partial coordinates (`400`), geospatial nearby query (`2dsphere`), self-vote block (`403`), duplicate & **concurrent** vote prevention (`[201, 409]`, 1 DB doc), vote update/withdraw lifecycle & post-resolution vote lock (`409 VOTING_CLOSED`), auto-verification threshold, admin-only RBAC (`403`), invalid lifecycle transition blocking (`400`), rejection reason enforcement, exact `criticalActive` KPI aggregation (`>10` docs), pagination bounds (`0`, `1001`, `1.5`, out-of-range), CORS preflight headers, timestamped audit history, notification creation & `read-all`, malformed ObjectId (`400`), malformed JSON (`400 INVALID_JSON`), oversized JSON (`413 PAYLOAD_TOO_LARGE`), spoofed PNG magic-byte rejection (`400`), valid PNG upload + `nosniff` serving + orphan cleanup on validation failure + disk cleanup on delete, NoSQL `$ne` login sanitization, priority scoring boundaries/edge cases, Socket.IO 3×3 proximity room isolation, strict production CORS, React auth form validation, route guards & loading state (`ProtectedRoute`/`AdminRoute`), `ErrorBanner` retry, `HazardCard`, and `LandingPage` live stats + offline fallback.
+Covered scenarios include: registration & duplicate email (`409`), privilege escalation blocked (`role: "admin"` forced to `"citizen"`), weak password rejection, invalid login (`401`), missing/expired JWT (`401 TOKEN_EXPIRED`), deleted-user JWT invalidation (`401 USER_NOT_FOUND`), hazard CRUD & ownership enforcement (`403`), invalid/partial coordinates (`400`), geospatial nearby query (`2dsphere`), self-vote block (`403`), duplicate & **concurrent** vote prevention (`[201, 409]`, 1 DB doc), vote update/withdraw lifecycle & post-resolution vote lock (`409 VOTING_CLOSED`), auto-verification threshold, admin-only RBAC (`403`), invalid lifecycle transition blocking (`400`), rejection reason bounds (`<5` and `>400` chars), exact `criticalActive` KPI aggregation (`>10` docs), pagination bounds (`0`, `1001`, `1.5`, out-of-range), CORS preflight headers, rate limiting (`429 RATE_LIMITED`, standard `RateLimit-*` headers, per-IP isolation), timestamped audit history, notification creation & `read-all`, malformed ObjectIds (`400`) across hazard/vote/notification routes, malformed JSON (`400 INVALID_JSON`), oversized JSON (`413 PAYLOAD_TOO_LARGE`), spoofed PNG magic-byte rejection (`400`), valid PNG upload + `nosniff` serving + orphan cleanup + **image-only `PATCH` replacement & `removeImage` disk cleanup** + empty `PATCH` rejection (`400`), NoSQL `$ne` login sanitization, priority scoring boundaries/edge cases, Socket.IO 3×3 proximity room isolation, strict production CORS, React auth form validation, route guards & loading state (`ProtectedRoute`/`AdminRoute`), `CitizenDashboardPage` Retry recovery, `ErrorBanner` retry, `HazardCard`, `PriorityBreakdownCard` missing/`not_covered` states, and `LandingPage` live stats + offline fallback.
 
 ---
 
@@ -312,7 +312,7 @@ Covered scenarios include: registration & duplicate email (`409`), privilege esc
 ## Known Limitations
 - Local `uploads/` storage is ephemeral on free Render instances; production persistence requires object storage (e.g., Cloudinary/S3).
 - Location vulnerability relies on a curated static Hyderabad reference subset, not a live municipal/GIS API.
-- Automated rate limits are bypassed in `NODE_ENV=test` for deterministic integration suites.
+- Rate-limiter enforcement is tested directly via `makeLimiter(..., { forceEnable: true })` while skipped on full integration routes under `NODE_ENV=test`.
 - No email-based password reset or refresh-token rotation yet.
 
 ## Future Improvements

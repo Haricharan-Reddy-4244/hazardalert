@@ -178,7 +178,8 @@ const hazardSchema = new mongoose.Schema(
 
 // Geospatial index for nearby & duplicate-detection queries
 hazardSchema.index({ location: '2dsphere' });
-// Fast filtering/sorting for citizen feed & admin priority queue
+// Fast filtering/sorting for citizen feed & admin priority queue (status-filtered & unfiltered)
+hazardSchema.index({ priorityScore: -1, createdAt: -1 });
 hazardSchema.index({ status: 1, priorityScore: -1, createdAt: -1 });
 hazardSchema.index({ category: 1, createdAt: -1 });
 hazardSchema.index({ reportedBy: 1, createdAt: -1 });

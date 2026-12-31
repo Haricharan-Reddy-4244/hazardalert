@@ -3,13 +3,13 @@
 const rateLimit = require('express-rate-limit');
 const { env } = require('../config/env');
 
-const makeLimiter = (windowMs, max, message) =>
+const makeLimiter = (windowMs, max, message, { forceEnable = false } = {}) =>
   rateLimit({
     windowMs,
     max,
     standardHeaders: true,
     legacyHeaders: false,
-    skip: () => env.isTest, // Automated test suites verify rate limits separately if needed
+    skip: () => env.isTest && !forceEnable,
     handler: (_req, res) =>
       res.status(429).json({
         success: false,
@@ -36,4 +36,4 @@ const reportLimiter = makeLimiter(
   'Report submission limit reached (20 per hour). Please try again later.'
 );
 
-module.exports = { apiLimiter, authLimiter, reportLimiter };
+module.exports = { makeLimiter, apiLimiter, authLimiter, reportLimiter };

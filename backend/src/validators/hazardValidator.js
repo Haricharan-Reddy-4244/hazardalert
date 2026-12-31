@@ -88,10 +88,7 @@ const updateHazardSchema = z
       return hasLat === hasLng;
     },
     { message: 'Both latitude and longitude must be provided together' }
-  )
-  .refine((data) => Object.keys(data).length > 0, {
-    message: 'Provide at least one field to update'
-  });
+  );
 
 const updateStatusSchema = z
   .object({
