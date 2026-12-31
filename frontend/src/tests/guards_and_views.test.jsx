@@ -8,11 +8,13 @@ import { AuthProvider } from '../context/AuthContext';
 import { ProtectedRoute, AdminRoute } from '../components/guards/ProtectedRoute';
 import { HazardCard } from '../components/hazards/HazardCard';
 import { PriorityBreakdownCard } from '../components/hazards/PriorityBreakdownCard';
+import { DispatchPlannerCard } from '../components/admin/DispatchPlannerCard';
 import { ErrorBanner } from '../components/ui/States';
 import { LandingPage } from '../pages/LandingPage';
 import { CitizenDashboardPage } from '../pages/CitizenDashboardPage';
 import { authApi } from '../api/authApi';
 import { hazardApi } from '../api/hazardApi';
+import { adminApi } from '../api/adminApi';
 import { TOKEN_STORAGE_KEY } from '../api/axiosClient';
 
 vi.mock('../api/authApi', () => ({
@@ -27,6 +29,12 @@ vi.mock('../api/hazardApi', () => ({
   hazardApi: {
     publicStats: vi.fn(),
     list: vi.fn()
+  }
+}));
+
+vi.mock('../api/adminApi', () => ({
+  adminApi: {
+    dispatchPlan: vi.fn()
   }
 }));
 
@@ -259,5 +267,51 @@ describe('Route Guards & Dashboard Components', () => {
       />
     );
     expect(screen.getByText(/outside curated hyderabad reference zone/i)).toBeInTheDocument();
+  });
+
+  it('renders DispatchPlannerCard optimal plan vs FIFO/greedy baselines', async () => {
+    adminApi.dispatchPlan.mockResolvedValue({
+      algorithm: '0/1 Knapsack Dynamic Programming',
+      crewUnits: 5,
+      consideredHazards: 11,
+      optimal: {
+        count: 3,
+        usedCrews: 4,
+        remainingCrews: 1,
+        totalRiskReduced: 243,
+        selected: [
+          {
+            id: 'h1',
+            title: 'Uncovered manhole beside Gandhi Hospital',
+            category: 'open_manhole',
+            priorityScore: 83,
+            priorityBand: 'Critical',
+            effortUnits: 1,
+            address: 'Musheerabad'
+          }
+        ]
+      },
+      comparisons: {
+        fifoRiskReduced: 170,
+        fifoCount: 2,
+        greedyRiskReduced: 220,
+        greedyCount: 3,
+        gainVsFifoPts: 73,
+        gainVsFifoPct: 43,
+        gainVsGreedyPts: 23
+      },
+      disclaimer: 'Effort units per category are configurable planning heuristics.'
+    });
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <DispatchPlannerCard refreshKey={11} />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('243')).toBeInTheDocument();
+    expect(screen.getByText('+73')).toBeInTheDocument();
+    expect(screen.getByText(/Uncovered manhole beside Gandhi Hospital/i)).toBeInTheDocument();
+    expect(screen.getByText(/heuristic transparency/i)).toBeInTheDocument();
   });
 });

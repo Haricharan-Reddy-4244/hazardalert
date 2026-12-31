@@ -24,6 +24,8 @@ HazardAlert replaces ad-hoc reporting with a role-protected MERN workflow:
 3. **Explainable Priority Engine** — Deterministic, unit-tested `0–100` score broken down into severity, community verification, hazard age, and curated Hyderabad location vulnerability.
 4. **Admin Triage & Audit Trail** — Validated state transitions (`reported → pending_verification → verified → in_progress → resolved`, plus `disputed` / `rejected`), timestamped status history, notifications, and live MongoDB charts.
 5. **Real-Time Proximity Alerts** — Socket.IO 3×3 grid-zone rooms (`~1.1 km` cells) broadcast newly reported hazards to nearby connected clients.
+6. **0/1 Knapsack DP Crew Dispatch Optimizer** — Exact Dynamic Programming (`O(n × capacity)`) inside the Admin Console selects the optimal repair batch for a daily crew budget (`1–12` units) and proves its gain live against **FIFO** and **Greedy** baselines.
+7. **Commute Corridor Route-Safety Checker** — Citizens pick **A → B** on the Leaflet map; local equirectangular point-to-segment geometry detects active hazards within `350m` and grades the corridor **`A–F` (`0–100`)**.
 
 ---
 
@@ -36,7 +38,7 @@ HazardAlert replaces ad-hoc reporting with a role-protected MERN workflow:
 - Protected frontend routes (`ProtectedRoute`, `AdminRoute`) and backend middleware (`protect`, `authorize`)
 
 ### Citizen Workflows
-- Interactive OpenStreetMap explorer with color-coded priority pins and filters
+- Interactive OpenStreetMap explorer with color-coded priority pins, filters, and **A → B Corridor Route-Safety Checker** (`350m` point-to-segment hazard scan, grade `A–F`)
 - Hazard reporting form with GPS/map picker, 250m duplicate-proximity check, and optional photo upload (JPEG/PNG/WebP, max 5 MB)
 - Search, filter (category, severity, status, priority band), sort, and paginate community reports or personal **My Reports**
 - Edit and delete own eligible reports (ownership validated on backend)
@@ -46,6 +48,7 @@ HazardAlert replaces ad-hoc reporting with a role-protected MERN workflow:
 ### Administrator Workflows
 - Protected command dashboard with real MongoDB aggregation KPIs and Recharts visualizations
 - Priority-ranked triage queue with search/status filtering and quick action buttons
+- **0/1 Knapsack DP Dispatch Optimizer** (`GET /api/admin/dispatch-plan`) selecting the highest-impact repair batch within daily crew capacity (compared live vs. FIFO & Greedy baselines)
 - Backend-validated lifecycle state transitions (rejection requires a reason)
 - Timestamped resolution & status audit history on every hazard
 - User directory exposing safe fields only (password hashes never returned)
@@ -171,9 +174,9 @@ Full formula, boundary rules, and worked examples: [docs/prioritization.md](docs
 - **Key Routes**:
   - System: `GET /api/health`, `GET /api/meta`
   - Auth: `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`
-  - Hazards: `GET /api/hazards`, `GET /api/hazards/map`, `GET /api/hazards/nearby`, `GET /api/hazards/stats/public`, `GET /api/hazards/:id`, `POST /api/hazards`, `PATCH /api/hazards/:id`, `DELETE /api/hazards/:id`
+  - Hazards: `GET /api/hazards`, `GET /api/hazards/map`, `GET /api/hazards/nearby`, `GET /api/hazards/corridor-safety`, `GET /api/hazards/stats/public`, `GET /api/hazards/:id`, `POST /api/hazards`, `PATCH /api/hazards/:id`, `DELETE /api/hazards/:id`
   - Voting: `GET /api/hazards/:id/votes`, `POST /api/hazards/:id/vote`, `PUT /api/hazards/:id/vote`, `DELETE /api/hazards/:id/vote`
-  - Admin (`role: admin`): `GET /api/admin/dashboard`, `PATCH /api/admin/hazards/:id/status`, `GET /api/admin/users`
+  - Admin (`role: admin`): `GET /api/admin/dashboard`, `GET /api/admin/dispatch-plan?crewUnits=5`, `PATCH /api/admin/hazards/:id/status`, `GET /api/admin/users`
   - Notifications: `GET /api/notifications`, `PATCH /api/notifications/:id/read`, `PATCH /api/notifications/read-all`
 
 ---
@@ -249,14 +252,14 @@ npm run build
 | Suite | Command | Result |
 | --- | --- | --- |
 | Backend ESLint | `cd backend && npm run lint` | Passed (`0` errors) |
-| Backend Unit + Real MongoDB Integration | `cd backend && npm test` | **4/4 files, 26/26 tests passed** (`42.24s`, MongoDB `7.0.24` via `mongodb-memory-server`) |
+| Backend Unit + Real MongoDB Integration | `cd backend && npm test` | **5/5 files, 31/31 tests passed** (`api` 13, `priority` 7, `lifecycle` 5, `dispatch` 4, `rateLimiter` 2) |
 | Socket.IO 3×3 Grid + Strict Prod CORS Probe | Inline Node verification against live HTTP server | Passed (`NEAR_GOT_ALERT: true`, `FAR_GOT_ALERT: false`, evil/prefix/localhost blocked in prod) |
-| Frontend Unit & Component Tests | `cd frontend && npm test` | **2/2 files, 14/14 tests passed** (`50.14s`, Vitest + RTL) |
-| Frontend Production Build | `cd frontend && npm run build` | Passed (`dist/` built in `29.50s`, zero chunk warnings) |
-| Live Browser & Persistence Audit | Headless Edge CDP against live Vite + Express + persistent MongoDB `7.0.24` | **0 console errors, 0 page exceptions, 0 failed requests**; idempotent re-seed created `0` duplicates |
+| Frontend Unit & Component Tests | `cd frontend && npm test` | **2/2 files, 15/15 tests passed** (`27.54s`, Vitest + RTL) |
+| Frontend Production Build | `cd frontend && npm run build` | Passed (`dist/` built in `26.20s`, zero chunk warnings) |
+| Live Feature & Browser Diagnostics | Headless Edge CDP on DP Dispatch (`crewUnits=5`) & Corridor Check | **0 console errors, 0 page exceptions, 0 failed requests**; DP `optimal=342` vs `FIFO=216` (`+58%`) vs `Greedy=309` |
 | GitHub Actions CI (`main` @ `ea3bed5`) | Remote workflow run on Ubuntu (`Node 22`) | **Passed** ([CI run #52889498221](https://github.com/Haricharan-Reddy-4244/hazardalert/actions/runs/52889498221)) |
 
-Covered scenarios include: registration & duplicate email (`409`), privilege escalation blocked (`role: "admin"` forced to `"citizen"`), weak password rejection, invalid login (`401`), missing/expired JWT (`401 TOKEN_EXPIRED`), deleted-user JWT invalidation (`401 USER_NOT_FOUND`), hazard CRUD & ownership enforcement (`403`), invalid/partial coordinates (`400`), geospatial nearby query (`2dsphere`), self-vote block (`403`), duplicate & **concurrent** vote prevention (`[201, 409]`, 1 DB doc), vote update/withdraw lifecycle & post-resolution vote lock (`409 VOTING_CLOSED`), auto-verification threshold, admin-only RBAC (`403`), invalid lifecycle transition blocking (`400`), rejection reason bounds (`<5` and `>400` chars), exact `criticalActive` KPI aggregation (`>10` docs), pagination bounds (`0`, `1001`, `1.5`, out-of-range), CORS preflight headers, rate limiting (`429 RATE_LIMITED`, standard `RateLimit-*` headers, per-IP isolation), timestamped audit history, notification creation & `read-all`, malformed ObjectIds (`400`) across hazard/vote/notification routes, malformed JSON (`400 INVALID_JSON`), oversized JSON (`413 PAYLOAD_TOO_LARGE`), spoofed PNG magic-byte rejection (`400`), valid PNG upload + `nosniff` serving + orphan cleanup + **image-only `PATCH` replacement & `removeImage` disk cleanup** + empty `PATCH` rejection (`400`), NoSQL `$ne` login sanitization, priority scoring boundaries/edge cases, Socket.IO 3×3 proximity room isolation, strict production CORS, React auth form validation, route guards & loading state (`ProtectedRoute`/`AdminRoute`), `CitizenDashboardPage` Retry recovery, `ErrorBanner` retry, `HazardCard`, `PriorityBreakdownCard` missing/`not_covered` states, and `LandingPage` live stats + offline fallback.
+Covered scenarios include: registration & duplicate email (`409`), privilege escalation blocked (`role: "admin"` forced to `"citizen"`), weak password rejection, invalid login (`401`), missing/expired JWT (`401 TOKEN_EXPIRED`), deleted-user JWT invalidation (`401 USER_NOT_FOUND`), hazard CRUD & ownership enforcement (`403`), invalid/partial coordinates (`400`), geospatial nearby query (`2dsphere`), **0/1 Knapsack DP optimality vs. FIFO & Greedy baselines + capacity clamping**, **point-to-segment corridor safety math & `A–F` grading**, self-vote block (`403`), duplicate & **concurrent** vote prevention (`[201, 409]`, 1 DB doc), vote update/withdraw lifecycle & post-resolution vote lock (`409 VOTING_CLOSED`), auto-verification threshold, admin-only RBAC (`403`), invalid lifecycle transition blocking (`400`), rejection reason bounds (`<5` and `>400` chars), exact `criticalActive` KPI aggregation (`>10` docs), pagination bounds (`0`, `1001`, `1.5`, out-of-range), CORS preflight headers, rate limiting (`429 RATE_LIMITED`, standard `RateLimit-*` headers, per-IP isolation), timestamped audit history, notification creation & `read-all`, malformed ObjectIds (`400`) across hazard/vote/notification routes, malformed JSON (`400 INVALID_JSON`), oversized JSON (`413 PAYLOAD_TOO_LARGE`), spoofed PNG magic-byte rejection (`400`), valid PNG upload + `nosniff` serving + orphan cleanup + **image-only `PATCH` replacement & `removeImage` disk cleanup** + empty `PATCH` rejection (`400`), NoSQL `$ne` login sanitization, priority scoring boundaries/edge cases, Socket.IO 3×3 proximity room isolation, strict production CORS, React auth form validation, route guards & loading state (`ProtectedRoute`/`AdminRoute`), `CitizenDashboardPage` Retry recovery, `ErrorBanner` retry, `HazardCard`, `PriorityBreakdownCard` missing/`not_covered` states, `DispatchPlannerCard` baseline comparison, and `LandingPage` live stats + offline fallback.
 
 ---
 
@@ -277,6 +280,10 @@ Covered scenarios include: registration & duplicate email (`409`), privilege esc
 | Admin Priority Queue & Actions | Mobile Responsive Map (`390×844`) |
 | --- | --- |
 | ![Admin Queue](docs/screenshots/06b-admin-queue.png) | ![Mobile Map](docs/screenshots/07-mobile-map.png) |
+
+| 0/1 Knapsack DP Dispatch Optimizer | Commute Corridor Route-Safety Checker |
+| --- | --- |
+| ![Dispatch Optimizer](docs/screenshots/08-dispatch-optimizer.png) | ![Corridor Route Safety](docs/screenshots/09-corridor-safety.png) |
 
 ---
 
@@ -312,6 +319,8 @@ Covered scenarios include: registration & duplicate email (`409`), privilege esc
 ## Known Limitations
 - Local `uploads/` storage is ephemeral on free Render instances; production persistence requires object storage (e.g., Cloudinary/S3).
 - Location vulnerability relies on a curated static Hyderabad reference subset, not a live municipal/GIS API.
+- Dispatch optimizer effort weights per category are configurable planning heuristics (`estimateSource: "planning_heuristic"`, not contractor quotes).
+- Corridor route-safety scores a straight-line segment (`A → B`) against reported hazards (not turn-by-turn road navigation).
 - Rate-limiter enforcement is tested directly via `makeLimiter(..., { forceEnable: true })` while skipped on full integration routes under `NODE_ENV=test`.
 - No email-based password reset or refresh-token rotation yet.
 

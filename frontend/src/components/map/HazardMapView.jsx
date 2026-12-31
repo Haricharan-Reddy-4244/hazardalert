@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import L from 'leaflet';
-import { MapContainer, Marker, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet';
+import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { DEFAULT_CENTER, CATEGORY_LABEL_MAP, STATUS_LABEL_MAP } from '../../utils/constants';
 import { getPriorityStyle } from '../../utils/priority';
@@ -25,6 +25,17 @@ const pickerIcon = L.divIcon({
   iconSize: [28, 28],
   iconAnchor: [14, 14]
 });
+
+const makeEndpointIcon = (label, bg) =>
+  L.divIcon({
+    className: '',
+    html: `<div class="hazard-marker-pin" style="width:30px;height:30px;background:${bg};font-size:12px;">${label}</div>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 15]
+  });
+
+const startIcon = makeEndpointIcon('A', '#0f172a');
+const endIcon = makeEndpointIcon('B', '#2563eb');
 
 function LocationClickHandler({ onSelect }) {
   useMapEvents({
@@ -63,7 +74,11 @@ export function HazardMapView({
   heightClass = 'h-[520px]',
   pickerMode = false,
   selectedPosition = null,
-  onPickLocation = null
+  onPickLocation = null,
+  corridorMode = false,
+  corridorPoints = [],
+  corridorColor = '#2563eb',
+  onCorridorPick = null
 }) {
   const icons = useMemo(() => {
     const cache = new Map();
@@ -89,6 +104,28 @@ export function HazardMapView({
 
         {pickerMode && <MapViewportUpdater center={center} />}
         {pickerMode && <LocationClickHandler onSelect={onPickLocation} />}
+        {corridorMode && <LocationClickHandler onSelect={onCorridorPick} />}
+
+        {corridorPoints.length === 2 && (
+          <Polyline
+            positions={corridorPoints.map((p) => [p.lat, p.lng])}
+            pathOptions={{ color: corridorColor, weight: 5, opacity: 0.85, dashArray: '8 6' }}
+          />
+        )}
+        {corridorPoints[0] && (
+          <Marker position={[corridorPoints[0].lat, corridorPoints[0].lng]} icon={startIcon}>
+            <Popup>
+              <span className="text-xs font-bold">Start point (A)</span>
+            </Popup>
+          </Marker>
+        )}
+        {corridorPoints[1] && (
+          <Marker position={[corridorPoints[1].lat, corridorPoints[1].lng]} icon={endIcon}>
+            <Popup>
+              <span className="text-xs font-bold">Destination (B)</span>
+            </Popup>
+          </Marker>
+        )}
 
         {pickerMode && selectedPosition && (
           <Marker position={[selectedPosition.lat, selectedPosition.lng]} icon={pickerIcon}>

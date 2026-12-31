@@ -4,12 +4,17 @@ const express = require('express');
 const {
   getDashboardStats,
   updateHazardStatus,
-  listUsers
+  listUsers,
+  getDispatchPlan
 } = require('../controllers/adminController');
 const { protect } = require('../middleware/auth');
 const { authorize } = require('../middleware/role');
 const { validate } = require('../middleware/validate');
-const { idParamSchema, updateStatusSchema } = require('../validators/hazardValidator');
+const {
+  idParamSchema,
+  updateStatusSchema,
+  dispatchQuerySchema
+} = require('../validators/hazardValidator');
 
 const router = express.Router();
 
@@ -17,6 +22,7 @@ const router = express.Router();
 router.use(protect, authorize('admin'));
 
 router.get('/dashboard', getDashboardStats);
+router.get('/dispatch-plan', validate(dispatchQuerySchema, 'query'), getDispatchPlan);
 router.get('/users', listUsers);
 router.patch(
   '/hazards/:id/status',

@@ -13,6 +13,7 @@ export const hazardApi = {
   list: (params = {}) => axiosClient.get('/hazards', { params }).then((r) => r.data),
   map: (params = {}) => axiosClient.get('/hazards/map', { params }).then((r) => r.data),
   nearby: (params) => axiosClient.get('/hazards/nearby', { params }).then((r) => r.data),
+  corridorSafety: (params) => axiosClient.get('/hazards/corridor-safety', { params }).then((r) => r.data),
   publicStats: () => axiosClient.get('/hazards/stats/public').then((r) => r.data),
   meta: () => axiosClient.get('/meta').then((r) => r.data),
   getById: (id) => axiosClient.get(`/hazards/${id}`).then((r) => r.data),

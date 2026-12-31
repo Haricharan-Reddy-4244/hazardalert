@@ -8,6 +8,7 @@ const asyncHandler = require('../utils/asyncHandler');
 const { ACTIVE_STATUSES, STATUS_LABELS } = require('../utils/constants');
 const { canTransition, getAllowedNextStatuses } = require('../services/lifecycleService');
 const { applyPriorityToDoc } = require('../services/priorityService');
+const { optimizeDispatchPlan } = require('../services/dispatchService');
 const { emitHazardUpdated } = require('../services/socketService');
 
 /**
@@ -203,8 +204,30 @@ const listUsers = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * GET /api/admin/dispatch-plan?crewUnits=5
+ * Runs an exact 0/1 Knapsack DP optimizer over real active MongoDB hazards.
+ */
+const getDispatchPlan = asyncHandler(async (req, res) => {
+  const { crewUnits } = req.validatedQuery;
+  const activeHazards = await Hazard.find({ status: { $in: ACTIVE_STATUSES } })
+    .sort({ priorityScore: -1, createdAt: 1 })
+    .limit(500);
+
+  const plan = optimizeDispatchPlan(
+    activeHazards.map((d) => d.toJSON()),
+    crewUnits
+  );
+
+  res.json({
+    success: true,
+    ...plan
+  });
+});
+
 module.exports = {
   getDashboardStats,
   updateHazardStatus,
-  listUsers
+  listUsers,
+  getDispatchPlan
 };

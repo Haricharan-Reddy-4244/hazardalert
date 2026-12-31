@@ -143,6 +143,20 @@ const openApiSpec = {
         responses: { 200: { description: 'Nearby hazards sorted by distance' } }
       }
     },
+    '/hazards/corridor-safety': {
+      get: {
+        tags: ['Hazards'],
+        summary: 'Scores a straight-line commute corridor (A -> B) against active hazards using point-to-segment geometry',
+        parameters: [
+          { name: 'startLat', in: 'query', required: true, schema: { type: 'number' } },
+          { name: 'startLng', in: 'query', required: true, schema: { type: 'number' } },
+          { name: 'endLat', in: 'query', required: true, schema: { type: 'number' } },
+          { name: 'endLng', in: 'query', required: true, schema: { type: 'number' } },
+          { name: 'corridorMeters', in: 'query', schema: { type: 'number', default: 350 } }
+        ],
+        responses: { 200: { description: 'Safety score (0-100), grade (A-F), and intersecting hazards' } }
+      }
+    },
     '/hazards/{id}': {
       get: {
         tags: ['Hazards'],
@@ -193,6 +207,17 @@ const openApiSpec = {
         security: [{ bearerAuth: [] }],
         summary: 'Aggregated KPIs, chart data, and top priority queue (admin only)',
         responses: { 200: { description: 'Dashboard data' }, 403: { description: 'Admin only' } }
+      }
+    },
+    '/admin/dispatch-plan': {
+      get: {
+        tags: ['Admin'],
+        security: [{ bearerAuth: [] }],
+        summary: '0/1 Knapsack DP crew dispatch optimizer compared against FIFO and greedy baselines (admin only)',
+        parameters: [
+          { name: 'crewUnits', in: 'query', schema: { type: 'integer', default: 5, minimum: 1, maximum: 20 } }
+        ],
+        responses: { 200: { description: 'Optimal batch + baseline comparisons' }, 403: { description: 'Admin only' } }
       }
     },
     '/admin/hazards/{id}/status': {

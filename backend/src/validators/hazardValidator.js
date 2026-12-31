@@ -127,6 +127,18 @@ const idParamSchema = z.object({
   id: objectIdSchema
 });
 
+const corridorQuerySchema = z.object({
+  startLat: coordNumber(-90, 90, 'Start latitude'),
+  startLng: coordNumber(-180, 180, 'Start longitude'),
+  endLat: coordNumber(-90, 90, 'End latitude'),
+  endLng: coordNumber(-180, 180, 'End longitude'),
+  corridorMeters: z.coerce.number().finite().min(50).max(2000).optional().default(350)
+});
+
+const dispatchQuerySchema = z.object({
+  crewUnits: z.coerce.number().int().min(1).max(20).optional().default(5)
+});
+
 module.exports = {
   objectIdSchema,
   createHazardSchema,
@@ -134,5 +146,7 @@ module.exports = {
   updateStatusSchema,
   listHazardsQuerySchema,
   nearbyQuerySchema,
+  corridorQuerySchema,
+  dispatchQuerySchema,
   idParamSchema
 };

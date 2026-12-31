@@ -688,4 +688,43 @@ describe('HazardAlert REST API Integration Tests (Real MongoDB)', () => {
       .set('Authorization', `Bearer ${citizen.body.token}`);
     expect(badNotifId.status).toBe(400);
   });
+
+  it('returns DP optimal dispatch plan (admin-only) and corridor safety score from real MongoDB hazards', async () => {
+    const { res: citizen } = await registerUser({ email: 'dp_cit@example.com' });
+    const { token: adminToken } = await createAdminAndToken();
+
+    // Seed two hazards along a vertical line (17.43 -> 17.45 at lng 78.4483) and one far off
+    await request(app)
+      .post('/api/hazards')
+      .set('Authorization', `Bearer ${citizen.body.token}`)
+      .send(sampleHazardPayload({ title: 'On-corridor open manhole', category: 'open_manhole', severity: 'critical', latitude: 17.4375, longitude: 78.4483 }));
+    await request(app)
+      .post('/api/hazards')
+      .set('Authorization', `Bearer ${citizen.body.token}`)
+      .send(sampleHazardPayload({ title: 'Off-corridor fallen tree', category: 'fallen_tree', severity: 'high', latitude: 17.44, longitude: 78.55 }));
+
+    // Citizen blocked from admin dispatch optimizer
+    const forbidden = await request(app)
+      .get('/api/admin/dispatch-plan?crewUnits=2')
+      .set('Authorization', `Bearer ${citizen.body.token}`);
+    expect(forbidden.status).toBe(403);
+
+    // Admin gets optimal DP plan
+    const dpRes = await request(app)
+      .get('/api/admin/dispatch-plan?crewUnits=2')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(dpRes.status).toBe(200);
+    expect(dpRes.body.algorithm).toContain('Knapsack');
+    expect(dpRes.body.optimal.usedCrews).toBeLessThanOrEqual(2);
+    expect(dpRes.body.optimal.totalRiskReduced).toBeGreaterThanOrEqual(dpRes.body.comparisons.fifoRiskReduced);
+
+    // Corridor safety picks up ONLY the on-corridor hazard
+    const corRes = await request(app).get(
+      '/api/hazards/corridor-safety?startLat=17.43&startLng=78.4483&endLat=17.45&endLng=78.4483&corridorMeters=350'
+    );
+    expect(corRes.status).toBe(200);
+    expect(corRes.body.hazardCount).toBe(1);
+    expect(corRes.body.hazards[0].title).toBe('On-corridor open manhole');
+    expect(corRes.body.safetyScore).toBeLessThan(100);
+  });
 });

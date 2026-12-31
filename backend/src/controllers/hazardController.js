@@ -6,7 +6,7 @@ const User = require('../models/User');
 const Notification = require('../models/Notification');
 const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
-const { haversineKm } = require('../utils/geo');
+const { haversineKm, distancePointToSegmentKm } = require('../utils/geo');
 const { ACTIVE_STATUSES, TERMINAL_STATUSES } = require('../utils/constants');
 const { applyPriorityToDoc } = require('../services/priorityService');
 const { getAllowedNextStatuses } = require('../services/lifecycleService');
@@ -367,11 +367,79 @@ const deleteHazard = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * GET /api/hazards/corridor-safety?startLat=&startLng=&endLat=&endLng=&corridorMeters=350
+ * Scores a straight-line commute corridor against real active MongoDB hazards.
+ */
+const getCorridorSafety = asyncHandler(async (req, res) => {
+  const { startLat, startLng, endLat, endLng, corridorMeters } = req.validatedQuery;
+  const corridorKm = corridorMeters / 1000;
+  const routeLengthKm = haversineKm(startLat, startLng, endLat, endLng) || 0;
+
+  // Bounding box pre-filter expanded by corridor width
+  const latPad = corridorKm / 110 + 0.01;
+  const lngPad = corridorKm / 90 + 0.01;
+  const minLat = Math.min(startLat, endLat) - latPad;
+  const maxLat = Math.max(startLat, endLat) + latPad;
+  const minLng = Math.min(startLng, endLng) - lngPad;
+  const maxLng = Math.max(startLng, endLng) + lngPad;
+
+  const candidates = await Hazard.find({
+    status: { $in: ACTIVE_STATUSES },
+    'location.coordinates.1': { $gte: minLat, $lte: maxLat },
+    'location.coordinates.0': { $gte: minLng, $lte: maxLng }
+  })
+    .limit(500)
+    .select('title category severity status location address priorityScore priorityBand');
+
+  const bandPenalties = { Critical: 25, High: 15, Medium: 8, Low: 3 };
+  const intersecting = [];
+
+  for (const doc of candidates) {
+    const json = doc.toJSON();
+    const distKm = distancePointToSegmentKm(
+      json.latitude,
+      json.longitude,
+      startLat,
+      startLng,
+      endLat,
+      endLng
+    );
+    if (distKm !== null && distKm <= corridorKm) {
+      intersecting.push({
+        ...json,
+        distanceFromPathMeters: Math.round(distKm * 1000),
+        penalty: bandPenalties[json.priorityBand] || 3
+      });
+    }
+  }
+
+  intersecting.sort((a, b) => b.priorityScore - a.priorityScore || a.distanceFromPathMeters - b.distanceFromPathMeters);
+
+  const totalPenalty = intersecting.reduce((sum, h) => sum + h.penalty, 0);
+  const safetyScore = Math.max(0, Math.min(100, 100 - totalPenalty));
+  const grade =
+    safetyScore >= 85 ? 'A' : safetyScore >= 70 ? 'B' : safetyScore >= 55 ? 'C' : safetyScore >= 35 ? 'D' : 'F';
+
+  res.json({
+    success: true,
+    safetyScore,
+    grade,
+    routeLengthKm: Number(routeLengthKm.toFixed(2)),
+    corridorMeters,
+    hazardCount: intersecting.length,
+    hazards: intersecting,
+    disclaimer:
+      'Straight-line corridor check against active reported hazards (not turn-by-turn road navigation).'
+  });
+});
+
 module.exports = {
   listHazards,
   getMapHazards,
   getPublicStats,
   getNearbyHazards,
+  getCorridorSafety,
   getHazardById,
   createHazard,
   updateHazard,

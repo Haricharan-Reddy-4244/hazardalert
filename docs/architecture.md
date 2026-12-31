@@ -13,7 +13,7 @@ flowchart LR
   subgraph Server["Node.js + Express 5 Backend (Render)"]
     MW["Security Middleware\n(Helmet, CORS, Rate Limit,\nNoSQL Sanitizer, JWT, RBAC, Zod)"]
     CTRL["Controllers\n(Auth, Hazard, Vote, Admin, Notification)"]
-    SVC["Services\n(Priority Engine, Lifecycle Machine,\nSocket 3x3 Grid Rooms)"]
+    SVC["Services\n(Priority Engine, 0/1 Knapsack DP,\nLifecycle Machine, Socket 3x3 Rooms)"]
     UPL["Validated Uploads\n(Multer + Magic Bytes)"]
   end
 

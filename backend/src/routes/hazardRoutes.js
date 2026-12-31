@@ -6,6 +6,7 @@ const {
   getMapHazards,
   getPublicStats,
   getNearbyHazards,
+  getCorridorSafety,
   getHazardById,
   createHazard,
   updateHazard,
@@ -26,6 +27,7 @@ const {
   updateHazardSchema,
   listHazardsQuerySchema,
   nearbyQuerySchema,
+  corridorQuerySchema,
   idParamSchema
 } = require('../validators/hazardValidator');
 const { voteSchema } = require('../validators/voteValidator');
@@ -36,6 +38,7 @@ const router = express.Router();
 router.get('/stats/public', getPublicStats);
 router.get('/map', validate(listHazardsQuerySchema, 'query'), getMapHazards);
 router.get('/nearby', validate(nearbyQuerySchema, 'query'), getNearbyHazards);
+router.get('/corridor-safety', validate(corridorQuerySchema, 'query'), getCorridorSafety);
 
 router.get('/', optionalAuth, validate(listHazardsQuerySchema, 'query'), listHazards);
 router.post(

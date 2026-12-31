@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PlusCircle, RefreshCw } from 'lucide-react';
+import { PlusCircle, RefreshCw, Route, X } from 'lucide-react';
 import { hazardApi } from '../api/hazardApi';
 import { useSocket } from '../context/SocketContext';
 import { HazardMapView } from '../components/map/HazardMapView';
@@ -21,6 +21,55 @@ export function MapExplorerPage() {
   const [hazards, setHazards] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const [corridorMode, setCorridorMode] = useState(false);
+  const [corridorPoints, setCorridorPoints] = useState([]);
+  const [corridorResult, setCorridorResult] = useState(null);
+  const [corridorLoading, setCorridorLoading] = useState(false);
+
+  const handleCorridorPick = async (pos) => {
+    const next = corridorPoints.length >= 2 ? [pos] : [...corridorPoints, pos];
+    setCorridorPoints(next);
+    if (next.length < 2) {
+      setCorridorResult(null);
+      return;
+    }
+    setCorridorLoading(true);
+    try {
+      const res = await hazardApi.corridorSafety({
+        startLat: next[0].lat,
+        startLng: next[0].lng,
+        endLat: next[1].lat,
+        endLng: next[1].lng,
+        corridorMeters: 350
+      });
+      setCorridorResult(res);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to check corridor safety.'));
+    } finally {
+      setCorridorLoading(false);
+    }
+  };
+
+  const toggleCorridorMode = () => {
+    if (corridorMode) {
+      setCorridorMode(false);
+      setCorridorPoints([]);
+      setCorridorResult(null);
+    } else {
+      setCorridorMode(true);
+      setCorridorPoints([]);
+      setCorridorResult(null);
+    }
+  };
+
+  const corridorColor = !corridorResult
+    ? '#2563eb'
+    : corridorResult.safetyScore >= 70
+      ? '#16a34a'
+      : corridorResult.safetyScore >= 40
+        ? '#ea580c'
+        : '#dc2626';
 
   const loadMap = useCallback(async () => {
     setLoading(true);
@@ -52,7 +101,15 @@ export function MapExplorerPage() {
             inspect or verify.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleCorridorMode}
+            className={corridorMode ? 'btn-primary' : 'btn-secondary'}
+          >
+            {corridorMode ? <X className="h-4 w-4" /> : <Route className="h-4 w-4" />}
+            {corridorMode ? 'Exit Route Check' : 'Check Route Safety'}
+          </button>
           <button type="button" onClick={loadMap} className="btn-secondary">
             <RefreshCw className="h-4 w-4" />
             Refresh
@@ -132,6 +189,57 @@ export function MapExplorerPage() {
         </div>
       </div>
 
+      {corridorMode && (
+        <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50/70 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-blue-950">
+              {corridorPoints.length === 0 && 'Step 1/2: Click your Start point (A) on the map.'}
+              {corridorPoints.length === 1 && 'Step 2/2: Click your Destination (B) on the map.'}
+              {corridorPoints.length === 2 &&
+                (corridorLoading
+                  ? 'Scoring active hazards within 350m of corridor...'
+                  : 'Corridor evaluated — click anywhere to start a new check.')}
+            </p>
+            {corridorPoints.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCorridorPoints([]);
+                  setCorridorResult(null);
+                }}
+                className="text-xs font-semibold text-blue-800 underline"
+              >
+                Reset points
+              </button>
+            )}
+          </div>
+
+          {corridorResult && (
+            <div className="mt-3 flex flex-wrap items-center gap-4 rounded-lg border border-blue-200 bg-white p-3.5 text-xs">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="flex h-10 w-10 items-center justify-center rounded-lg font-mono text-lg font-extrabold text-white"
+                  style={{ backgroundColor: corridorColor }}
+                >
+                  {corridorResult.grade}
+                </span>
+                <div>
+                  <p className="font-mono text-sm font-bold text-slate-900">
+                    Safety {corridorResult.safetyScore}/100
+                  </p>
+                  <p className="text-slate-500">
+                    {corridorResult.routeLengthKm} km · {corridorResult.hazardCount} active hazard(s) within {corridorResult.corridorMeters}m
+                  </p>
+                </div>
+              </div>
+              <p className="ml-auto max-w-sm text-[11px] text-slate-500">
+                {corridorResult.disclaimer}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
       {error && (
         <div className="mt-6">
           <ErrorBanner message={error} onRetry={loadMap} />
@@ -145,7 +253,14 @@ export function MapExplorerPage() {
               <LoadingState label="Loading hazard markers..." />
             </div>
           ) : (
-            <HazardMapView hazards={hazards} heightClass="h-[540px]" />
+            <HazardMapView
+              hazards={hazards}
+              heightClass="h-[540px]"
+              corridorMode={corridorMode}
+              corridorPoints={corridorPoints}
+              corridorColor={corridorColor}
+              onCorridorPick={handleCorridorPick}
+            />
           )}
         </div>
 

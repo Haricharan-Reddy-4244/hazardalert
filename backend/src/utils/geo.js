@@ -58,9 +58,47 @@ function getSurroundingGridRooms(lat, lng, cellSize = 0.01) {
   return rooms;
 }
 
+/**
+ * Shortest distance in kilometers from a point P to line segment A-B.
+ * Uses local equirectangular projection (accurate at city scale 0-50 km).
+ */
+function distancePointToSegmentKm(pLat, pLng, aLat, aLng, bLat, bLng) {
+  if (
+    !isValidCoordinates(pLat, pLng) ||
+    !isValidCoordinates(aLat, aLng) ||
+    !isValidCoordinates(bLat, bLng)
+  ) {
+    return null;
+  }
+
+  const degToKmLat = 111.32;
+  const refLatRad = (((aLat + bLat) / 2) * Math.PI) / 180;
+  const degToKmLng = 111.32 * Math.cos(refLatRad);
+
+  const ax = 0;
+  const ay = 0;
+  const bx = (bLng - aLng) * degToKmLng;
+  const by = (bLat - aLat) * degToKmLat;
+  const px = (pLng - aLng) * degToKmLng;
+  const py = (pLat - aLat) * degToKmLat;
+
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) {
+    return Math.hypot(px, py);
+  }
+
+  const t = Math.max(0, Math.min(1, (px * dx + py * dy) / lenSq));
+  const projX = ax + t * dx;
+  const projY = ay + t * dy;
+  return Math.hypot(px - projX, py - projY);
+}
+
 module.exports = {
   isValidCoordinates,
   haversineKm,
+  distancePointToSegmentKm,
   getGridCell,
   getSurroundingGridRooms
 };

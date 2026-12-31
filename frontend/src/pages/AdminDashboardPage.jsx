@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, ShieldCheck, Users } from 'lucide-react';
+import { RefreshCw, ShieldCheck, Users, Cpu } from 'lucide-react';
 import { adminApi } from '../api/adminApi';
 import { hazardApi } from '../api/hazardApi';
 import { useSocket } from '../context/SocketContext';
@@ -8,6 +8,7 @@ import { useDebounce } from '../hooks/useDebounce';
 import { AdminCharts } from '../components/charts/AdminCharts';
 import { AdminQueueTable } from '../components/admin/AdminQueueTable';
 import { AdminUsersTable } from '../components/admin/AdminUsersTable';
+import { DispatchPlannerCard } from '../components/admin/DispatchPlannerCard';
 import { RejectReportModal } from '../components/admin/RejectReportModal';
 import { ErrorBanner, LoadingState } from '../components/ui/States';
 import { extractApiError } from '../utils/formatters';
@@ -165,6 +166,18 @@ export function AdminDashboardPage() {
         </button>
         <button
           type="button"
+          onClick={() => setTab('dispatch')}
+          className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-semibold ${
+            tab === 'dispatch'
+              ? 'border-signal-500 text-slate-900'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Cpu className="h-4 w-4" />
+          Dispatch Optimizer
+        </button>
+        <button
+          type="button"
           onClick={() => setTab('users')}
           className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-semibold ${
             tab === 'users'
@@ -186,6 +199,8 @@ export function AdminDashboardPage() {
           onStatusFilterChange={setStatusFilter}
           onQuickStatus={handleQuickStatus}
         />
+      ) : tab === 'dispatch' ? (
+        <DispatchPlannerCard refreshKey={s.activeHazards} />
       ) : (
         <AdminUsersTable users={users} />
       )}
