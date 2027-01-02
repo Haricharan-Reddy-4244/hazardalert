@@ -1,6 +1,6 @@
 # Deployment Guide (MongoDB Atlas + Render + Vercel)
 
-> **Status**: Configuration files (`render.yaml`, `frontend/vercel.json`) are prepared in this repo. Live cloud URLs will only be added to `README.md` **after** actual deployment and end-to-end verification.
+> **Status**: Config files (`render.yaml`, `frontend/vercel.json`) are ready in this repo. No live cloud URL is listed in `README.md` until deployed and verified.
 
 ## 1. Database — MongoDB Atlas (Free M0 Tier)
 1. Create a free account at https://www.mongodb.com/atlas and deploy an **M0 Shared** cluster.

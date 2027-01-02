@@ -4,7 +4,7 @@
 
 **HazardAlert** is a full-stack civic road-safety web application built on the **MERN stack** (MongoDB, Express.js, React.js, Node.js). Citizens can report road hazards with map coordinates and supporting photos, verify each other's reports without duplicate voting, and help administrators prioritize repairs using a transparent, explainable `0–100` scoring engine.
 
-> **Branch note**: This v2.0 MERN implementation is live on `main` (and mirrored on `feat/mern-migration`). The legacy MySQL + Vanilla JS implementation is preserved on `backup/legacy-mysql` for comparison.
+> **Branch note**: This v2.0 MERN implementation is on `main` (merged from `feat/mern-migration`). The legacy MySQL + Vanilla JS code is kept on `backup/legacy-mysql` for comparison.
 
 ---
 
@@ -24,7 +24,7 @@ HazardAlert replaces ad-hoc reporting with a role-protected MERN workflow:
 3. **Explainable Priority Engine** — Deterministic, unit-tested `0–100` score broken down into severity, community verification, hazard age, and curated Hyderabad location vulnerability.
 4. **Admin Triage & Audit Trail** — Validated state transitions (`reported → pending_verification → verified → in_progress → resolved`, plus `disputed` / `rejected`), timestamped status history, notifications, and live MongoDB charts.
 5. **Real-Time Proximity Alerts** — Socket.IO 3×3 grid-zone rooms (`~1.1 km` cells) broadcast newly reported hazards to nearby connected clients.
-6. **0/1 Knapsack DP Crew Dispatch Optimizer** — Exact Dynamic Programming (`O(n × capacity)`) inside the Admin Console selects the optimal repair batch for a daily crew budget (`1–12` units) and proves its gain live against **FIFO** and **Greedy** baselines.
+6. **0/1 Knapsack DP Crew Dispatch Optimizer** — Exact Dynamic Programming (`O(n × capacity)`) inside the Admin Console picks the best repair batch for a daily crew budget (`1–12` units) and compares it live against **FIFO** and **Greedy** baselines.
 7. **Commute Corridor Route-Safety Checker** — Citizens pick **A → B** on the Leaflet map; local equirectangular point-to-segment geometry detects active hazards within `350m` and grades the corridor **`A–F` (`0–100`)**.
 8. **Closed-Loop Post-Repair Citizen Verification** — Prevents "paper closures." After a hazard is marked `resolved`, citizens (including the original reporter) can verify it as `confirmed_fixed` or `still_broken` (`POST /api/hazards/:id/repair-check`, scoped per `resolutionRound`). If **`2+`** citizens report `still_broken` and outnumber `confirmed_fixed`, the backend automatically reopens the hazard to `pending_verification`, resumes age scoring, logs `statusHistory`, emits Socket.IO `hazard:updated`, and notifies the reporter + all admins.
 
@@ -164,7 +164,7 @@ Scores range from `0–100` (`Critical: 80–100`, `High: 60–79`, `Medium: 35�
 - **Reported Severity (`0–40`)**: `critical = 40`, `high = 30`, `medium = 18`, `low = 8`
 - **Community Verification (`0–25`)**: `clamp(confirm * 5 - dispute * 4, 0, 20)` + `5` bonus when `verified` or `in_progress`
 - **Hazard Age (`0–20`)**: `min(20, floor(ageDays) * 2)` for active hazards (`0` once `resolved`/`rejected`)
-- **Location Vulnerability (`0–15`)**: `+15` if within `300m` of a school/hospital in the **curated static Hyderabad reference subset** (honestly labeled `isLiveVerified: false`; outside Hyderabad returns `not_covered`)
+- **Location Vulnerability (`0–15`)**: `+15` if within `300m` of a school/hospital in the **curated static Hyderabad reference subset** (tagged `isLiveVerified: false`; outside Hyderabad returns `not_covered`)
 
 Full formula, boundary rules, and worked examples: [docs/prioritization.md](docs/prioritization.md).
 
@@ -301,7 +301,7 @@ Covered scenarios include: registration & duplicate email (`409`), privilege esc
 ## Deployment & Demonstration
 
 - Cloud deployment blueprint and checklist: [docs/deployment.md](docs/deployment.md) (`render.yaml` + `frontend/vercel.json`)
-- **Live Cloud URL**: _Not yet deployed — add verified Render/Vercel URLs after cloud deployment._
+- **Live Cloud URL**: _Not deployed yet. Live Render/Vercel URLs will be added here after cloud deployment._
 - **Local Launcher**: Run `run.bat` on Windows to start persistent local MongoDB, Express + Socket.IO, and Vite in separate windows.
 
 ---

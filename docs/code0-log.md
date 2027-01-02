@@ -1,7 +1,7 @@
 # Code0 (`frigga.code0`) AI Development Experience Log
 
-> **Important integrity notice**: This log records **only genuine activities** executed inside the `frigga.code0` (CodeZero) VS Code extension (`https://marketplace.visualstudio.com/items?itemName=frigga.code0`).  
-> **5 of 5** activities are completed with genuine Code0 outputs, independent review notes, bug fixes, and verified test runs (exceeds Frigga Cloud's 3–5 activity requirement).
+> **Note**: This log records only real sessions run inside the `frigga.code0` (CodeZero) VS Code extension (`https://marketplace.visualstudio.com/items?itemName=frigga.code0`).  
+> All **5 activities** include genuine Code0 outputs, my independent review notes, bug fixes, and verified test runs (covers Frigga Cloud's 3–5 activity requirement).
 
 ---
 
@@ -82,4 +82,4 @@
 
 ---
 
-> **Post-log engineering update (no extra Code0 sessions claimed):** The follow-up items noted above were subsequently completed in commits `ea3bed5` (rate-limiter unit tests + image-only `PATCH` + page modularization), `d9a4a1e` (0/1 Knapsack DP dispatch optimizer + corridor route-safety checker), and `407b465` (closed-loop post-repair citizen verification). Current verified totals are **33/33 backend tests + 16/16 frontend tests (49/49 passing)** — the `34/34` count in Activity 5 remains preserved accurately as the state when Activity 5 was executed.
+> **Post-log engineering update (no extra Code0 sessions claimed):** The follow-up items above were finished in commits `ea3bed5` (rate-limiter unit tests, image-only `PATCH`, page splits), `d9a4a1e` (0/1 Knapsack DP dispatch optimizer + corridor route-safety checker), and `407b465` (post-repair citizen verification). Current verified totals are **33/33 backend tests + 16/16 frontend tests (49/49 passing)**; the `34/34` count in Activity 5 is kept as it was when Activity 5 ran.
